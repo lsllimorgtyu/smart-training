@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#eef2f9">
+    <title>{% block title %}乒乓球智能训练系统{% endblock %}</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}">
+    <script>
+        // 在首屏渲染前应用主题，避免闪烁
+        (function () {
+            var saved = localStorage.getItem('pp-theme');
+            if (saved === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
+        })();
+    </script>
+    {% block head %}{% endblock %}
+</head>
+<body>
+{% set path = request.path %}
+<div class="app-shell">
+
+    <aside class="sidebar" id="sidebar">
+        <a class="brand" href="{{ url_for('index') }}">
+            <span class="brand-mark"><i class="bi bi-cpu"></i></span>
+            <span class="brand-text">
+                <strong>智能训练</strong>
+                <span>SMART TRAINING</span>
+            </span>
+        </a>
+
+        <div class="nav-group-title">智能训练</div>
+        <a class="side-link {{ 'active' if path == '/action_analysis/upload' or path == '/' }}" href="{{ url_for('upload_analysis') }}">
+            <i class="bi bi-camera-video"></i> 上传分析
+        </a>
+        <a class="side-link {{ 'active' if path.startswith('/action_analysis') and path != '/action_analysis/upload' }}" href="{{ url_for('analysis_list') }}">
+            <i class="bi bi-clipboard-pulse"></i> 分析记录
+        </a>
+        <a class="side-link {{ 'active' if path.startswith('/video_analysis') }}" href="{{ url_for('video_analysis_page') }}">
+            <i class="bi bi-play-btn"></i> 视频工作室
+        </a>
+        <a class="side-link {{ 'active' if path == '/ai_models' }}" href="{{ url_for('ai_models') }}">
+            <i class="bi bi-cpu"></i> 模型与算法
+        </a>
+
+        <div class="sidebar-footer">
+            <div class="d-flex align-items-center gap-2 mb-1">
+                <span class="dot"></span> 系统运行中
+            </div>
+            <div>v1.0 · 姿态分析引擎</div>
+        </div>
+    </aside>
+
+    <div class="main-area">
+        <header class="topbar">
+            <button class="mobile-toggle" type="button" onclick="document.getElementById('sidebar').classList.toggle('open')">
+                <i class="bi bi-list"></i>
+            </button>
+            <div class="topbar-title d-none d-md-block">
+                <strong>{% block page_name %}智能训练{% endblock %}</strong> · 姿态分析工作台
+            </div>
+            <div class="ms-auto d-flex align-items-center gap-2">
+                {% block topbar_extra %}{% endblock %}
+                <button class="theme-toggle" type="button" id="themeToggle" title="切换明亮 / 暗色">
+                    <i class="bi bi-moon-stars"></i>
+                </button>
+            </div>
+        </header>
+
+        <main class="page-wrap">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    <div class="mb-3">
+                    {% for category, message in messages %}
+                        {% set cls = {'success':'success','danger':'danger','error':'danger','warning':'warning','info':'info','message':'info'}.get(category, 'info') %}
+                        <div class="alert alert-{{ cls }} alert-dismissible fade show reveal" role="alert">
+                            <i class="bi bi-info-circle me-2"></i>{{ message }}
+                            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="关闭"></button>
+                        </div>
+                    {% endfor %}
+                    </div>
+                {% endif %}
+            {% endwith %}
+
+            {% block content %}{% endblock %}
+        </main>
+
+        <footer class="px-4 py-3 text-center" style="border-top:1px solid var(--line);color:var(--muted);font-size:12px;">
+            乒乓球智能训练系统 · {{ now.year }} · 姿态分析引擎
+        </footer>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    // 表格/卡片错峰入场
+    document.addEventListener('DOMContentLoaded', function () {
+        var els = document.querySelectorAll('.card, .stat-card');
+        els.forEach(function (el, i) {
+            if (el.classList.contains('reveal')) return;
+            el.style.animation = 'fadeUp .5s cubic-bezier(.22,.8,.3,1) both';
+            el.style.animationDelay = Math.min(i * 0.04, 0.4) + 's';
+        });
+        // 危险操作二次确认
+        document.querySelectorAll('[data-confirm]').forEach(function (el) {
+            el.addEventListener('click', function (e) {
+                if (!window.confirm(el.getAttribute('data-confirm'))) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                }
+            });
+        });
+    });
+</script>
+<script>
+    // 明暗主题切换
+    (function () {
+        var btn = document.getElementById('themeToggle');
+        var icon = btn ? btn.querySelector('i') : null;
+
+        function syncIcon() {
+            if (!icon) return;
+            var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+            icon.className = dark ? 'bi bi-brightness-high' : 'bi bi-moon-stars';
+        }
+
+        function apply(theme) {
+            if (theme === 'dark') {
+                document.documentElement.setAttribute('data-theme', 'dark');
+            } else {
+                document.documentElement.removeAttribute('data-theme');
+            }
+            localStorage.setItem('pp-theme', theme);
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', theme === 'dark' ? '#0c1424' : '#eef2f9');
+            syncIcon();
+            window.dispatchEvent(new CustomEvent('pp-theme-change', { detail: { theme: theme } }));
+        }
+
+        syncIcon();
+        if (btn) {
+            btn.addEventListener('click', function () {
+                var dark = document.documentElement.getAttribute('data-theme') === 'dark';
+                apply(dark ? 'light' : 'dark');
+            });
+        }
+    })();
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

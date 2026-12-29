@@ -1,0 +1,798 @@
+{% extends "base.html" %}
+{% block title %}分析详情 · {{ analysis.动作类型 }}{% endblock %}
+{% block page_name %}动作分析详情{% endblock %}
+
+{% block head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+{% endblock %}
+
+{% block content %}
+{% set score = report.score or analysis.标准度评分 or 0 %}
+{% set ring_color = '#34d399' if score >= 85 else ('#22d3ee' if score >= 75 else ('#fbbf24' if score >= 65 else '#fb7185')) %}
+
+<div class="page-head reveal">
+    <div>
+        <div class="section-eyebrow"><span class="dot"></span> ANALYSIS REPORT</div>
+        <h1>{{ analysis.动作类型 }}</h1>
+        <div class="page-sub">
+            {{ player.选手名称 if player else '未知选手' }} ·
+            {{ analysis.分析时间.strftime('%Y-%m-%d %H:%M') if analysis.分析时间 else '' }}
+            {% if report.legacy %}<span class="chip" style="margin-left:8px;">历史记录</span>{% endif %}
+        </div>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <form method="POST" action="{{ url_for('download_analysis', analysis_id=analysis.分析ID) }}" class="d-inline">
+            <button class="btn btn-secondary"><i class="bi bi-file-earmark-excel"></i> 导出报告</button>
+        </form>
+        <a href="{{ url_for('upload_analysis') }}" class="btn btn-primary"><i class="bi bi-plus-lg"></i> 再分析一段</a>
+        <a href="{{ url_for('analysis_list') }}" class="btn btn-secondary"><i class="bi bi-arrow-left"></i> 返回列表</a>
+    </div>
+</div>
+
+{% if report.legacy %}
+<div class="alert alert-warning reveal">
+    <i class="bi bi-exclamation-triangle me-2"></i>
+    这条记录来自旧版分析（基于模拟数据生成），只有总分与文字建议。重新上传视频即可获得完整的姿态指标与关键帧。
+</div>
+{% endif %}
+
+{% if report.subject and report.subject.multi_person and (report.subject.coverage or 1) < 0.85 %}
+<div class="alert alert-warning reveal">
+    <i class="bi bi-people me-2"></i>
+    画面中检测到多人，系统按位置锁定了
+    <strong>{{ '左侧' if report.subject.locked == 'left' else ('右侧' if report.subject.locked == 'right' else '其中一个') }}</strong>
+    选手进行分析。如果这不是你要分析的人，请重新上传，并在「分析对象」里明确选择画面左侧或右侧。
+</div>
+{% endif %}
+
+<div class="row g-4">
+    <!-- 左：评分 + 视频/关键帧 -->
+    <div class="col-xl-4">
+        <div class="card text-center">
+            <div class="card-body">
+                <div class="score-ring mx-auto" style="--pct: {{ score }}; --ring: {{ ring_color }};">
+                    <div>
+                        <div class="score-value">{{ score | round(0) | int }}</div>
+                        <div class="score-unit">综合评分</div>
+                    </div>
+                </div>
+                <div class="mt-3">
+                    <span class="chip brand" style="font-size:13px;">{{ report.rating or '—' }}</span>
+                </div>
+                {% if report.weakest %}
+                <div class="mt-3" style="font-size:12.4px;color:var(--muted);line-height:1.8;">
+                    最弱环节：
+                    <span style="color:{{ '#e24b4a' if report.weakest.score < 70 else ('#ba7517' if report.weakest.score < 85 else 'var(--text)') }};font-weight:500;">
+                        {{ report.weakest.label }} {{ report.weakest.score | round(0) | int }} 分
+                    </span>
+                    <div style="font-size:11.5px;color:var(--faint);">
+                        实测 {{ report.weakest.value }}{{ report.weakest.unit }} ·
+                        参考区间 {{ report.weakest.target[0] }} ~ {{ report.weakest.target[1] }}{{ report.weakest.unit }}
+                    </div>
+                </div>
+                {% endif %}
+                {% set std = report.standard or {} %}
+                <div class="mt-3" style="font-size:11.5px;color:var(--faint);line-height:1.7;">
+                    <i class="bi bi-rulers me-1"></i>评分标尺：
+                    {% if std.source == 'measured' %}
+                    <span style="color:var(--brand-2);">实测参考视频</span>
+                    · {{ std.n }} 板 / {{ std.n_clips }} 段
+                    {% if std.suspect %}
+                    <span title="这些指标的实测值与教学规范差得过远，更可能是机位或标注问题，已保留规范值">· {{ std.suspect | length }} 项保留规范值</span>
+                    {% endif %}
+                    {% else %}
+                    <span style="color:var(--brand-2);">教学规范整理</span>
+                    {% endif %}
+                </div>
+                <div class="row g-2 mt-4">
+                    <div class="col-6">
+                        <div class="stat-hint">识别置信度</div>
+                        <div class="num" style="font-size:1.25rem;color:var(--text);">
+                            {{ ((report.confidence or analysis.置信度 or 0) * 100) | round(0) | int }}%
+                        </div>
+                    </div>
+                    <div class="col-6">
+                        <div class="stat-hint">姿态检出率</div>
+                        <div class="num" style="font-size:1.25rem;color:var(--text);">
+                            {{ ((report.detection_rate or 0) * 100) | round(0) | int }}%
+                        </div>
+                    </div>
+                </div>
+                {% if report.action %}
+                <div class="mt-3 pt-3" style="border-top:1px solid var(--line);font-size:12.4px;color:var(--muted);">
+                    自动识别：<span style="color:var(--cyan);">{{ report.action.predicted }}</span>
+                    {% if report.action.source == 'ml' %}（模型）{% else %}（模板匹配）{% endif %}
+                    {% if report.action.confidence %}
+                    · 把握度 {{ (report.action.confidence * 100) | round(0) | int }}%
+                    {% endif %}
+                </div>
+                {% endif %}
+                {% if report.subject %}
+                <div class="mt-2" style="font-size:12.4px;color:var(--muted);">
+                    分析对象：
+                    <span style="color:var(--text);">
+                        {% if report.subject.locked == 'left' %}画面左侧选手
+                        {% elif report.subject.locked == 'right' %}画面右侧选手
+                        {% elif report.subject.locked == 'unstable' %}未能稳定锁定
+                        {% else %}单人（全画面）{% endif %}
+                    </span>
+                    {% if report.subject.coverage and report.subject.coverage < 0.999 %}
+                    <span class="stat-hint">· 有效帧 {{ (report.subject.coverage * 100) | round(0) | int }}%</span>
+                    {% endif %}
+                </div>
+                {% endif %}
+                {% if report.swings_detected %}
+                <div class="stat-hint mt-1">本次视频共识别到 {{ report.swings_detected }} 次挥拍，已分析最完整的一次</div>
+                {% endif %}
+
+                {% if video_url %}
+                <form method="POST" action="{{ url_for('reanalyze_analysis', analysis_id=analysis.分析ID) }}"
+                      class="mt-3 pt-3 text-start" style="border-top:1px solid var(--line);">
+                    <div class="d-flex gap-2 align-items-center flex-wrap">
+                        <select class="form-select form-select-sm" name="action_type" style="max-width:132px;"
+                                title="按哪个动作的专业标准来评分">
+                            {% set current_action = report.action.type or analysis.动作类型 %}
+                            {% for name in (action_types or []) %}
+                            <option value="{{ name }}" {{ 'selected' if name == current_action }}>{{ name }}</option>
+                            {% endfor %}
+                        </select>
+                        <select class="form-select form-select-sm" name="target_roi" style="max-width:132px;"
+                                title="只锁定画面这一侧的人">
+                            <option value="auto" {{ 'selected' if (report.subject or {}).get('roi', 'auto') == 'auto' }}>自动判断</option>
+                            <option value="left" {{ 'selected' if (report.subject or {}).get('roi') == 'left' }}>画面左侧</option>
+                            <option value="right" {{ 'selected' if (report.subject or {}).get('roi') == 'right' }}>画面右侧</option>
+                            <option value="center" {{ 'selected' if (report.subject or {}).get('roi') == 'center' }}>画面中间</option>
+                        </select>
+                        <button class="btn btn-sm btn-secondary flex-grow-1"
+                                data-confirm="将用同一段视频重新分析，并覆盖当前这份报告，继续？">
+                            <i class="bi bi-arrow-repeat"></i> 重跑
+                        </button>
+                    </div>
+                    <div class="form-text mt-2" style="font-size:11px;line-height:1.7;">
+                        自动识别不准，或分析到别人身上了？改选<strong>动作类型</strong>和<strong>你在画面哪一侧</strong>，
+                        再点重跑即可，不用重新上传视频。手动指定动作后，评分与教练建议完全按该动作的专业标准比对。
+                    </div>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+
+        {% if video_url %}
+        <div class="card">
+            <div class="card-header"><span><i class="bi bi-camera-video me-2"></i>原始视频</span></div>
+            <div class="card-body">
+                <div class="video-frame">
+                    <video controls preload="metadata" playsinline>
+                        <source src="{{ video_url }}" type="video/mp4">
+                        您的浏览器不支持视频播放
+                    </video>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if keyframe_urls %}
+        <div class="card">
+            <div class="card-header"><span><i class="bi bi-images me-2"></i>动作关键帧</span></div>
+            <div class="card-body">
+                <div class="row g-2">
+                    {% for url in keyframe_urls %}
+                    <div class="col-12">
+                        <div class="keyframe-card">
+                            <img src="{{ url }}" alt="关键帧">
+                            <span class="cap">
+                                {% if loop.index == 1 %}引拍{% elif loop.index == 2 %}击球{% else %}随挥{% endif %}
+                            </span>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- 右：雷达 + 指标 + 建议 -->
+    <div class="col-xl-8">
+        <div class="row g-4">
+            <div class="col-lg-6">
+                <div class="card h-100">
+                    <div class="card-header"><span><i class="bi bi-pentagon me-2"></i>能力雷达</span></div>
+                    <div class="card-body">
+                        {% if report.radar %}
+                        <div class="chart-box"><canvas id="radarChart"></canvas></div>
+                        {% else %}
+                        <p class="text-center mb-0" style="color:var(--muted);">旧版记录无雷达数据</p>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-6">
+                <div class="card h-100">
+                    <div class="card-header"><span><i class="bi bi-activity me-2"></i>挥拍速度曲线</span></div>
+                    <div class="card-body">
+                        {% if report.series %}
+                        <div class="chart-box"><canvas id="speedChart"></canvas></div>
+                        {% else %}
+                        <p class="text-center mb-0" style="color:var(--muted);">旧版记录无曲线数据</p>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {% if report.curve %}
+        {% set cm = report.curve.match or 0 %}
+        {% set cm_color = '#0b7a50' if cm >= 85 else ('#b45309' if cm >= 70 else '#c2410c') %}
+        <div class="card">
+            <div class="card-header">
+                <span><i class="bi bi-graph-up-arrow me-2"></i>与专业基准的轨迹对比</span>
+                <span class="d-flex align-items-center gap-2">
+                    <span class="chip" style="font-size:11px;">{{ report.curve.action }}</span>
+                    <span style="font-size:12.5px;font-weight:600;color:{{ cm_color }};">
+                        基准吻合度 {{ cm | round(0) | int }}%
+                    </span>
+                </span>
+            </div>
+            <div class="card-body">
+                <div class="chart-box" style="height:260px;min-height:260px;">
+                    <canvas id="baselineChart"></canvas>
+                </div>
+                <div class="stat-hint mt-2" style="line-height:1.75;">
+                    0% = 引拍起点，100% = 随挥结束。两条曲线各自按峰值归一化，
+                    比的是<strong>节奏与形状</strong>而不是绝对速度；灰色虚线是该项目专业运动员的标准速度变化过程。
+                </div>
+
+                <div class="row g-3 mt-1">
+                    <div class="col-sm-6">
+                        <div class="metric-row d-flex justify-content-between">
+                            <span class="metric-name">引拍用时</span>
+                            <span class="metric-val">
+                                {{ '%.2f'|format(report.curve.back_time) }}s
+                                <span class="stat-hint">/ 基准 {{ '%.2f'|format(report.curve.back_time_baseline) }}s</span>
+                            </span>
+                        </div>
+                        <div class="metric-row d-flex justify-content-between">
+                            <span class="metric-name">随挥用时</span>
+                            <span class="metric-val">
+                                {{ '%.2f'|format(report.curve.follow_time) }}s
+                                <span class="stat-hint">/ 基准 {{ '%.2f'|format(report.curve.follow_time_baseline) }}s</span>
+                            </span>
+                        </div>
+                    </div>
+                    <div class="col-sm-6">
+                        <div class="metric-row d-flex justify-content-between">
+                            <span class="metric-name">峰值速度</span>
+                            <span class="metric-val">
+                                {{ report.curve.peak }} <span class="stat-hint">身宽/秒</span>
+                                <span class="stat-hint">/ 基准 {{ report.curve.peak_baseline }}</span>
+                            </span>
+                        </div>
+                        <div class="metric-row d-flex justify-content-between">
+                            <span class="metric-name">击球点在动作中的位置</span>
+                            <span class="metric-val">
+                                {{ report.curve.u_contact_actual }}%
+                                <span class="stat-hint">/ 基准 {{ report.curve.u_contact }}%</span>
+                            </span>
+                        </div>
+                    </div>
+                </div>
+
+                {% if report.curve.deviations %}
+                <div class="mt-3">
+                    {% for d in report.curve.deviations %}
+                    <div class="issue-card {{ 'high' if d.severity == '高' else ('mid' if d.severity == '中' else 'low') }}">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <strong style="color:var(--text);font-size:13.8px;">{{ d.title }}</strong>
+                            <span class="chip" style="font-size:10.5px;">{{ d.phase }}</span>
+                        </div>
+                        <div style="font-size:12.8px;color:var(--text-soft);">
+                            <i class="bi bi-arrow-return-right me-1" style="color:var(--brand-2);"></i>{{ d.detail }}
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div class="issue-card low mt-3">
+                    <strong style="color:var(--text);">{{ report.curve.verdict }}</strong>
+                    <div style="font-size:12.8px;margin-top:4px;">
+                        引拍、加速、随挥三段的时序与基准基本重合，没有可指出的偏差。
+                    </div>
+                </div>
+                {% endif %}
+
+                <p class="mb-0 mt-3" style="font-size:11.5px;color:var(--faint);line-height:1.8;">
+                    <i class="bi bi-info-circle me-1"></i>
+                    基准曲线由该动作的专业参考区间（峰值速度、挥拍时长、节奏比）生成，
+                    是一条标准的速度变化过程，<strong>不来自任何个人视频</strong>。
+                    它比指标分数更具体的地方在于：能指出偏差发生在引拍、加速还是随挥，以及早了多少、少了多少。
+                </p>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if report.trajectory %}
+        {% set tr = report.trajectory %}
+        {% set tm = tr.match or 0 %}
+        {% set tm_color = '#0b7a50' if tm >= 86 else ('#b45309' if tm >= 72 else '#c2410c') %}
+        <!-- traj-card:start -->
+        <div class="card">
+            <div class="card-header">
+                <span><i class="bi bi-bounding-box-circles me-2"></i>球拍走线 · 空间对比</span>
+                <span class="d-flex align-items-center gap-2">
+                    <span class="chip" style="font-size:11px;">{{ tr.action }}</span>
+                    {% if tr.match is none %}
+                    <span class="stat-hint">本次不做评分</span>
+                    {% else %}
+                    <span style="font-size:12.5px;font-weight:600;color:{{ tm_color }};">
+                        轨迹吻合度 {{ tm | round(0) | int }}%
+                    </span>
+                    {% endif %}
+                </span>
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
+                    {% for key, title, left, right in [
+                        ('profile', '侧视 · 前后 / 上下', '← 身后', '身前 →'),
+                        ('frontal', '正视 · 左右 / 上下', '← 身体中线', '持拍侧 →')] %}
+                    {% set v = tr.views[key] %}
+                    {% if v %}
+                    <div class="col-sm-6">
+                        <div class="traj-panel">
+                            <div class="traj-title">{{ title }}</div>
+                            <svg viewBox="0 0 {{ v.w }} {{ v.h }}" preserveAspectRatio="xMidYMid meet"
+                                 role="img" aria-label="{{ title }}">
+                                <line x1="{{ v.origin_x }}" y1="0" x2="{{ v.origin_x }}" y2="{{ v.h }}"
+                                      stroke="var(--line)" stroke-width="1" stroke-dasharray="2 5"/>
+                                <line x1="0" y1="{{ v.origin_y }}" x2="{{ v.w }}" y2="{{ v.origin_y }}"
+                                      stroke="var(--line)" stroke-width="1" stroke-dasharray="2 5"/>
+                                <polyline points="{{ v.baseline }}" fill="none"
+                                          stroke="rgba(120,133,155,.85)" stroke-width="1.6"
+                                          stroke-dasharray="5 4" stroke-linejoin="round" stroke-linecap="round"/>
+                                <polyline points="{{ v.actual }}" fill="none"
+                                          stroke="var(--brand-2)" stroke-width="2.4"
+                                          stroke-linejoin="round" stroke-linecap="round"/>
+                                <circle cx="{{ v.contact_baseline[0] }}" cy="{{ v.contact_baseline[1] }}"
+                                        r="3.4" fill="none" stroke="rgba(120,133,155,.95)" stroke-width="1.6"/>
+                                <circle cx="{{ v.contact_actual[0] }}" cy="{{ v.contact_actual[1] }}"
+                                        r="4.4" fill="var(--brand)"/>
+                            </svg>
+                            <div class="traj-axis"><span>{{ left }}</span><span>{{ right }}</span></div>
+                        </div>
+                    </div>
+                    {% endif %}
+                    {% endfor %}
+                </div>
+
+                <div class="d-flex flex-wrap align-items-center gap-3 mt-2"
+                     style="font-size:11.5px;color:var(--muted);">
+                    <span><span class="legend-dot" style="background:var(--brand-2);"></span>你的球拍走线</span>
+                    <span><span class="legend-dot" style="background:rgba(120,133,155,.85);"></span>专业参考轨迹</span>
+                    <span><span class="legend-dot" style="background:var(--brand);"></span>击球点</span>
+                    <span class="stat-hint">虚线十字 = 肩中点（原点）</span>
+                </div>
+
+                {% if tr.anchors %}
+                <div class="table-responsive mt-3">
+                    <table class="table table-sm mb-0">
+                        <thead>
+                            <tr>
+                                <th>阶段</th>
+                                {% for axis, name, hint in [
+                                    ('vertical', '高低', '+ 更高'),
+                                    ('forward', '前后', '+ 更靠前'),
+                                    ('lateral', '左右', '+ 持拍侧')] %}
+                                <th>{{ name }}
+                                    {% if tr.axes and not tr.axes[axis] %}
+                                    <span class="stat-hint">本机位不可测</span>
+                                    {% else %}
+                                    <span class="stat-hint">{{ hint }}</span>
+                                    {% endif %}
+                                </th>
+                                {% endfor %}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for a in tr.anchors %}
+                            <tr>
+                                <td style="color:var(--text);">{{ a.name }}</td>
+                                {% for axis in ['vertical', 'forward', 'lateral'] %}
+                                {% set d = a.delta[axis] %}
+                                <td>
+                                    {% if d is none %}
+                                    <span style="color:var(--faint);">—</span>
+                                    {% else %}
+                                    <span class="num"
+                                          style="color:{{ 'var(--brand)' if (d | abs) >= 0.20 else 'var(--text-soft)' }};">
+                                        {{ '%+.2f' | format(d) }}
+                                    </span>
+                                    <span class="stat-hint">{{ a.user[axis] | round(2) }}</span>
+                                    {% endif %}
+                                </td>
+                                {% endfor %}
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <div class="stat-hint mt-1" style="line-height:1.7;">
+                    单元格里的大字是<strong>你相对专业基准的偏差</strong>，小字是你的实测值，单位都是身宽。
+                </div>
+                {% endif %}
+
+                {% if tr.deviations %}
+                <div class="mt-3">
+                    {% for d in tr.deviations %}
+                    <div class="issue-card {{ 'high' if d.severity == '高' else ('mid' if d.severity == '中' else 'low') }}">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <strong style="color:var(--text);font-size:13.8px;">{{ d.title }}</strong>
+                            <span class="chip" style="font-size:10.5px;">{{ d.phase }}</span>
+                        </div>
+                        <div style="font-size:12.8px;color:var(--text-soft);">
+                            <i class="bi bi-arrow-return-right me-1" style="color:var(--brand-2);"></i>{{ d.detail }}
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div class="issue-card low mt-3">
+                    <strong style="color:var(--text);">{{ tr.verdict }}</strong>
+                    <div style="font-size:12.8px;margin-top:4px;">
+                        引拍终点、击球点、随挥终点三个位置都落在基准附近，没有可指出的空间偏差。
+                    </div>
+                </div>
+                {% endif %}
+
+                <p class="mb-0 mt-3" style="font-size:11.5px;color:var(--faint);line-height:1.8;">
+                    <i class="bi bi-info-circle me-1"></i>
+                    轨迹以<strong>肩中点为原点</strong>、肩宽为单位：左右（+ 持拍手一侧）、前后（+ 面朝方向）、
+                    上下（+ 肩以上）。坐标系跟着身体走，所以站位在哪、朝哪站、个子多高都不影响对比。
+                    {{ tr.view_note }}参考轨迹由教学规范里该动作的引拍终点、击球点、随挥终点位置生成，
+                    <strong>不来自任何个人视频</strong>。
+                </p>
+            </div>
+        </div>
+        <!-- traj-card:end -->
+        {% endif %}
+
+        {% if report.phases %}
+        <div class="card">
+            <div class="card-header"><span><i class="bi bi-stopwatch me-2"></i>动作分阶段</span></div>
+            <div class="card-body">
+                <div class="phase-track">
+                    {% for p in report.phases %}
+                    <div class="phase-seg {{ 'hot' if p.name in ['引拍', '击球'] }}">
+                        <div style="font-weight:700;">{{ p.name }}</div>
+                        <div class="num" style="font-size:11px;color:var(--muted);">
+                            {{ '%.2f'|format(p.end - p.start) }}s
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                <div class="stat-hint mt-2">
+                    一次完整挥拍总时长
+                    <span class="num" style="color:var(--text);">
+                        {{ '%.2f'|format(report.phases[-1].end - report.phases[0].start) }}s
+                    </span>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="card">
+            <div class="card-header">
+                <span><i class="bi bi-sliders me-2"></i>技术指标明细</span>
+                <span class="stat-hint">绿色=达标 · 黄色=接近 · 红色=偏离</span>
+            </div>
+            <div class="card-body">
+                {% if report.per_metric %}
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead>
+                            <tr><th>指标</th><th>实测</th><th>参考区间</th><th style="width:34%;">达标度</th><th>评价</th></tr>
+                        </thead>
+                        <tbody>
+                        {% for key, m in report.per_metric.items() %}
+                            <tr>
+                                <td>
+                                    <div style="color:var(--text);">{{ m.label }}</div>
+                                    {% if m.note %}
+                                    <div style="font-size:11px;line-height:1.75;color:var(--faint);margin-top:3px;max-width:320px;">
+                                        <i class="bi bi-person-badge me-1"></i>{{ m.note }}
+                                    </div>
+                                    {% endif %}
+                                </td>
+                                <td><span class="num" style="color:var(--brand);">{{ m.value }}</span>
+                                    <span class="stat-hint">{{ m.unit }}</span></td>
+                                <td class="stat-hint">{{ m.target[0] }} ~ {{ m.target[1] }} {{ m.unit }}</td>
+                                <td>
+                                    <div class="metric-bar {{ 'good' if m.score >= 85 else ('mid' if m.score >= 60 else 'bad') }}">
+                                        <span style="width: {{ m.score }}%"></span>
+                                    </div>
+                                </td>
+                                <td>
+                                    <span class="badge
+                                        {{ 'bg-success' if m.score >= 85 else ('bg-warning' if m.score >= 60 else 'bg-danger') }}">
+                                        {{ m.status }}
+                                    </span>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% set std = report.standard or {} %}
+                {% if std.source == 'measured' %}
+                <p class="mb-0 mt-3" style="font-size:11.5px;color:var(--faint);line-height:1.8;">
+                    <i class="bi bi-clipboard2-data me-1"></i>
+                    <strong>参考区间</strong>由 <strong>{{ std.n }} 板</strong>实测参考动作（{{ std.n_clips }} 段视频，
+                    {{ std.generated_at or '—' }}）统计生成：中心取中位数，宽度取稳健标准差的 1.28 倍并放大到可容纳不同打法的范围。
+                    这批参考动作的水平直接决定标尺的松紧 —— 换一批更好的参考视频重跑校准，标准会随之收紧。
+                    右侧灰色文字说明专业选手在这一项上具体怎么做，那部分是教学规范，不随样本变化。
+                </p>
+                {% else %}
+                <p class="mb-0 mt-3" style="font-size:11.5px;color:var(--faint);line-height:1.8;">
+                    <i class="bi bi-shield-check me-1"></i>
+                    <strong>参考区间</strong>来自乒乓球技术教学规范中各项指标的专业取值，是当前的标准来源。
+                    右侧灰色文字说明专业选手在这一项上具体怎么做。
+                    动作类型判错时，改选动作类型重跑即可按正确的标准评分。
+                </p>
+                {% endif %}
+                {% else %}
+                <p class="mb-0" style="color:var(--muted);">旧版记录没有逐项指标数据</p>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><span><i class="bi bi-wrench-adjustable me-2"></i>改进建议</span></div>
+            <div class="card-body">
+                {% if report.issues %}
+                    {% for issue in report.issues %}
+                    <div class="issue-card {{ 'high' if issue.severity == '高' else ('mid' if issue.severity == '中' else 'low') }}">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <strong style="color:var(--text);font-size:13.8px;">{{ issue.problem }}</strong>
+                            <span class="chip" style="font-size:10.5px;">
+                                {{ issue.label or '' }}
+                                {% if issue.value is defined %} · {{ issue.value }}{{ issue.unit or '' }}{% endif %}
+                            </span>
+                        </div>
+                        {% if issue.cue %}
+                        <div style="font-size:12.8px;color:var(--text-soft);">
+                            <i class="bi bi-arrow-return-right me-1" style="color:var(--brand-2);"></i>{{ issue.cue }}
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                {% else %}
+                    <div class="issue-card low">
+                        <strong style="color:var(--text);">动作整体规范</strong>
+                        <div style="font-size:12.8px;margin-top:4px;">各项指标均在专业参考区间内，继续保持当前训练强度。</div>
+                    </div>
+                {% endif %}
+
+                {% if report.drills %}
+                <div class="mt-4">
+                    <div class="section-eyebrow">训练处方</div>
+                    <ul class="ps-3 mb-0" style="font-size:13px;line-height:2;">
+                        {% for d in report.drills %}
+                        <li>{{ d }}</li>
+                        {% endfor %}
+                    </ul>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const radarData = {{ (report.radar or []) | tojson }};
+    const series = {{ (report.series or {}) | tojson }};
+    const curve = {{ (report.curve or {}) | tojson }};
+    let charts = [];
+
+    function cssVar(name, fallback) {
+        const v = getComputedStyle(document.documentElement).getPropertyValue(name);
+        return (v || '').trim() || fallback;
+    }
+
+    function buildCharts() {
+        charts.forEach(c => c.destroy());
+        charts = [];
+
+        const grid = cssVar('--chart-grid', 'rgba(0,0,0,.08)');
+        const muted = cssVar('--muted', '#78859b');
+        const text = cssVar('--text', '#16203a');
+        const brand = cssVar('--brand', '#ef5110');
+        const brand2 = cssVar('--brand-2', '#ff8a3d');
+
+        Chart.defaults.color = muted;
+        Chart.defaults.font.family = "'Noto Sans SC', sans-serif";
+        Chart.defaults.font.size = 11;
+
+        const radarEl = document.getElementById('radarChart');
+        if (radarData.length && radarEl) {
+            charts.push(new Chart(radarEl, {
+                type: 'radar',
+                data: {
+                    labels: radarData.map(d => d.name),
+                    datasets: [{
+                        label: '本次表现',
+                        data: radarData.map(d => d.score),
+                        backgroundColor: 'rgba(239, 81, 16, .16)',
+                        borderColor: brand,
+                        pointBackgroundColor: brand2,
+                        borderWidth: 2,
+                        pointRadius: 3
+                    }, {
+                        label: '基准线',
+                        data: radarData.map(() => 70),
+                        backgroundColor: 'rgba(14, 157, 179, .05)',
+                        borderColor: 'rgba(14, 157, 179, .55)',
+                        borderDash: [4, 4],
+                        pointRadius: 0,
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        r: {
+                            min: 0, max: 100,
+                            ticks: { stepSize: 25, backdropColor: 'transparent', color: muted },
+                            grid: { color: grid },
+                            angleLines: { color: grid },
+                            pointLabels: { color: text, font: { size: 12, weight: '600' } }
+                        }
+                    },
+                    plugins: { legend: { display: false } }
+                }
+            }));
+        }
+
+        const speedEl = document.getElementById('speedChart');
+        if (series && series.t && series.speed && speedEl) {
+            const grad = speedEl.getContext('2d').createLinearGradient(0, 0, 0, 240);
+            grad.addColorStop(0, 'rgba(239, 81, 16, .38)');
+            grad.addColorStop(1, 'rgba(239, 81, 16, 0)');
+
+            charts.push(new Chart(speedEl, {
+                type: 'line',
+                data: {
+                    labels: series.t.map(v => v.toFixed(1) + 's'),
+                    datasets: [{
+                        label: '手腕速度',
+                        data: series.speed,
+                        borderColor: brand2,
+                        backgroundColor: grad,
+                        fill: true,
+                        tension: .38,
+                        borderWidth: 2,
+                        pointRadius: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { intersect: false, mode: 'index' },
+                    scales: {
+                        x: { grid: { color: grid }, ticks: { maxTicksLimit: 6, color: muted } },
+                        y: {
+                            grid: { color: grid },
+                            ticks: { color: muted },
+                            title: { display: true, text: '身宽/秒', color: muted }
+                        }
+                    },
+                    plugins: { legend: { display: false } }
+                }
+            }));
+        }
+
+        const baselineEl = document.getElementById('baselineChart');
+        if (curve && curve.u && curve.u.length && curve.actual && baselineEl) {
+            const grad2 = baselineEl.getContext('2d').createLinearGradient(0, 0, 0, 260);
+            grad2.addColorStop(0, 'rgba(239, 81, 16, .22)');
+            grad2.addColorStop(1, 'rgba(239, 81, 16, 0)');
+
+            const nearest = pct => {
+                let best = 0, bd = 1e9;
+                curve.u.forEach((v, i) => {
+                    const d = Math.abs(v - pct);
+                    if (d < bd) { bd = d; best = i; }
+                });
+                return best;
+            };
+            const iA = nearest(curve.u_contact_actual);
+            const iB = nearest(curve.u_contact);
+            const blank = () => curve.u.map(() => null);
+            const markA = blank(); markA[iA] = curve.actual[iA];
+            const markB = blank(); markB[iB] = curve.baseline[iB];
+
+            charts.push(new Chart(baselineEl, {
+                type: 'line',
+                data: {
+                    labels: curve.u.map(v => Math.round(v) + '%'),
+                    datasets: [{
+                        label: '你的动作',
+                        data: curve.actual,
+                        borderColor: brand2,
+                        backgroundColor: grad2,
+                        fill: true,
+                        tension: .34,
+                        borderWidth: 2.2,
+                        pointRadius: 0,
+                        order: 1
+                    }, {
+                        label: '专业基准',
+                        data: curve.baseline,
+                        borderColor: 'rgba(120, 133, 155, .95)',
+                        borderDash: [5, 4],
+                        fill: false,
+                        tension: .34,
+                        borderWidth: 1.8,
+                        pointRadius: 0,
+                        order: 2
+                    }, {
+                        label: '你的击球点',
+                        data: markA,
+                        showLine: false,
+                        pointStyle: 'triangle',
+                        pointRadius: 7,
+                        pointBackgroundColor: brand,
+                        pointBorderColor: brand,
+                        order: 0
+                    }, {
+                        label: '基准击球点',
+                        data: markB,
+                        showLine: false,
+                        pointStyle: 'triangle',
+                        pointRadius: 6,
+                        pointBackgroundColor: 'rgba(120, 133, 155, .95)',
+                        pointBorderColor: 'rgba(120, 133, 155, .95)',
+                        order: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { intersect: false, mode: 'index' },
+                    scales: {
+                        x: {
+                            grid: { color: grid },
+                            ticks: { maxTicksLimit: 9, color: muted },
+                            title: { display: true, text: '动作进度（0% 引拍起点 → 100% 随挥结束）', color: muted }
+                        },
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: grid },
+                            ticks: { color: muted },
+                            title: { display: true, text: '手腕速度（身宽/秒）', color: muted }
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            display: true,
+                            position: 'top',
+                            align: 'end',
+                            labels: {
+                                boxWidth: 9,
+                                boxHeight: 9,
+                                usePointStyle: true,
+                                padding: 14,
+                                color: muted
+                            }
+                        }
+                    }
+                }
+            }));
+        }
+    }
+
+    buildCharts();
+    window.addEventListener('pp-theme-change', buildCharts);
+</script>
+{% endblock %}

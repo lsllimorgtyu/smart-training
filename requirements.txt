@@ -1,0 +1,19 @@
+# 乒乓球智能训练系统 · 运行依赖
+# 在 macOS ARM64 + Python 3.9 下验证通过的一组版本
+Flask==3.0.3
+Flask-SQLAlchemy==3.1.1
+SQLAlchemy==2.0.45
+
+# 报表导出
+openpyxl==3.1.2
+
+# 数据处理与机器学习
+numpy==1.24.4
+scikit-learn==1.2.2
+joblib==1.4.2
+
+# 动作分析引擎（视频解码 / 姿态估计 / 画面标注）
+# 注意：只装 opencv-contrib-python，不要同时装 opencv-python
+opencv-contrib-python==4.10.0.84
+mediapipe==0.10.15
+Pillow==10.4.0

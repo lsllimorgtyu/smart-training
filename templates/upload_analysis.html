@@ -1,0 +1,272 @@
+{% extends "base.html" %}
+{% block title %}上传分析 · 动作分析{% endblock %}
+{% block page_name %}动作分析{% endblock %}
+
+{% block content %}
+<div class="page-head reveal">
+    <div>
+        <div class="section-eyebrow"><span class="dot"></span> MOTION ANALYSIS</div>
+        <h1>上传训练视频</h1>
+        <div class="page-sub">基于 MediaPipe 33 点姿态识别 · 自动识别挥拍 · 13 项技术指标比对</div>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{{ url_for('analysis_list') }}" class="btn btn-secondary">
+            <i class="bi bi-clock-history"></i> 分析记录
+        </a>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-7">
+        <form method="POST" enctype="multipart/form-data" id="analysisForm">
+            <div class="card">
+                <div class="card-header"><span><i class="bi bi-1-circle me-2"></i>填写选手与动作</span></div>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label class="form-label">选手 / 学员名称</label>
+                        <input type="text" class="form-control" name="player_name" list="playerNames"
+                               placeholder="例如：张三" maxlength="50" autocomplete="off" required>
+                        <datalist id="playerNames">
+                            {% for p in players %}
+                            <option value="{{ p.选手名称 }}"></option>
+                            {% endfor %}
+                        </datalist>
+                        <div class="form-text mt-2">
+                            输入已有名称可复用历史分析记录；输入新名称会自动创建档案。
+                        </div>
+                    </div>
+
+                    <div class="mb-1">
+                        <label class="form-label">动作类型</label>
+                        <div class="d-flex flex-wrap gap-2" id="actionChips">
+                            <button type="button" class="chip brand" data-value="">自动识别（推荐）</button>
+                            {% for a in action_types %}
+                            <button type="button" class="chip" data-value="{{ a }}">{{ a }}</button>
+                            {% endfor %}
+                        </div>
+                        <input type="hidden" name="action_type" id="actionType" value="">
+                        <div class="form-text mt-2">
+                            选择具体动作会让评分对照该动作的专业模板；留空则由模型自动判断。
+                        </div>
+                    </div>
+
+                    <div class="mt-4">
+                        <label class="form-label">分析对象（画面里有两个人时必选）</label>
+                        <div class="d-flex flex-wrap gap-2" id="roiChips">
+                            <button type="button" class="chip brand" data-value="auto">自动判断</button>
+                            <button type="button" class="chip" data-value="left">画面左侧选手</button>
+                            <button type="button" class="chip" data-value="right">画面右侧选手</button>
+                            <button type="button" class="chip" data-value="center">画面中间</button>
+                        </div>
+                        <input type="hidden" name="target_roi" id="targetRoi" value="auto">
+                        <div class="form-text mt-2">
+                            姿态模型每帧只跟踪一个人。对拉视频里如果分析到了对手，请指定“左侧 / 右侧”重新分析。
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><span><i class="bi bi-2-circle me-2"></i>上传视频</span></div>
+                <div class="card-body">
+                    <label class="upload-zone d-block" id="dropZone" for="videoInput">
+                        <input type="file" id="videoInput" name="video" accept="video/mp4,video/x-msvideo,video/quicktime,video/x-matroska"
+                               class="d-none" required>
+                        <i class="bi bi-cloud-arrow-up"></i>
+                        <div class="mt-2" style="color:var(--text);font-size:14.5px;font-weight:600;">
+                            点击选择，或把视频拖到这里
+                        </div>
+                        <div class="stat-hint mt-1">支持 mp4 / avi / mov / mkv，建议 3–10 秒、全身入镜、机位固定</div>
+                        <div class="mt-3" id="fileName" style="color:var(--brand-2);font-size:13px;"></div>
+                    </label>
+
+                    <div class="mt-3 p-3" style="border:1px solid var(--line);border-radius:12px;background:rgba(34,211,238,.06);">
+                        <div style="color:var(--cyan);font-size:12.5px;font-weight:700;margin-bottom:6px;">
+                            <i class="bi bi-lightbulb me-1"></i>拍摄建议
+                        </div>
+                        <ul class="mb-0 ps-3" style="font-size:12.5px;color:var(--text-soft);line-height:1.9;">
+                            <li>手机横拍，机位略高于腰部，与球台侧向成 45°</li>
+                            <li>画面里保留完整身体，避免只拍到上半身</li>
+                            <li>一段视频只做一个动作，反复挥拍 3–5 次效果最佳</li>
+                        </ul>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary btn-lg w-100 mt-4" id="submitBtn">
+                        <i class="bi bi-play-fill"></i> 开始分析
+                    </button>
+                </div>
+            </div>
+        </form>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="card">
+            <div class="card-header"><span><i class="bi bi-cpu me-2"></i>分析引擎状态</span></div>
+            <div class="card-body">
+                <div class="d-flex align-items-center justify-content-between mb-3">
+                    <span class="chip {{ 'green' if model_info.available else '' }}">
+                        <span class="dot" style="background:{{ '#34d399' if model_info.available else '#fbbf24' }};"></span>
+                        {{ '动作模型已加载' if model_info.available else '模板匹配模式' }}
+                    </span>
+                    <span class="stat-hint">
+                        {{ model_info.n_classes or 7 }} 个动作类别
+                    </span>
+                </div>
+                <div class="metric-row d-flex justify-content-between">
+                    <span class="metric-name">训练来源</span>
+                    <span class="metric-val" style="font-size:12.5px;">
+                        {% if model_info.source == 'reference-synthesis' %}专业模板合成
+                        {% elif model_info.source == 'real-dataset' %}真实标注视频
+                        {% elif model_info.source == 'database-annotations' %}数据库标注
+                        {% else %}—{% endif %}
+                    </span>
+                </div>
+                <div class="metric-row d-flex justify-content-between">
+                    <span class="metric-name">交叉验证准确率</span>
+                    <span class="metric-val">
+                        {{ ((model_info.cv_mean or 0) * 100) | round(1) }}%
+                        {% if model_info.source == 'reference-synthesis' %}
+                        <span class="stat-hint">（自评）</span>
+                        {% endif %}
+                    </span>
+                </div>
+                <div class="metric-row d-flex justify-content-between">
+                    <span class="metric-name">特征维度</span>
+                    <span class="metric-val">{{ (model_info.features | length) if model_info.features else 13 }}</span>
+                </div>
+                <div class="metric-row d-flex justify-content-between">
+                    <span class="metric-name">评分标尺</span>
+                    <span class="metric-val" style="font-size:12.5px;">
+                        {% if ruler and ruler.measured %}
+                        <span style="color:var(--brand-2);">实测 {{ ruler.measured }}/{{ ruler.total }} 个动作</span>
+                        <span class="stat-hint">共 {{ ruler.n_swings }} 板</span>
+                        {% else %}
+                        教学规范整理
+                        {% endif %}
+                    </span>
+                </div>
+                {% if model_info.source == 'reference-synthesis' %}
+                <p class="mt-3 mb-0" style="font-size:12px;color:var(--muted);line-height:1.8;">
+                    <i class="bi bi-info-circle me-1"></i>
+                    基线模型由<strong>专业动作参考区间</strong>合成训练，<strong>不需要任何真人视频</strong>即可使用。
+                    上传时手动选择动作类型，评分与教练建议走规则比对，结果最准确；
+                    系统自动识别的类别仅作参考，可在详情页「换个对象重跑」时改选。
+                </p>
+                {% endif %}
+                {% if model_info.note %}
+                <p class="mt-3 mb-0" style="font-size:12px;color:var(--muted);line-height:1.8;">
+                    <i class="bi bi-info-circle me-1"></i>{{ model_info.note }}
+                </p>
+                {% endif %}
+                <p class="mt-3 mb-0" style="font-size:11.5px;color:var(--faint);line-height:1.8;">
+                    <i class="bi bi-rulers me-1"></i>
+                    评分区间默认取教学规范；用参考视频跑过校准后会自动切换成实测区间，
+                    每份报告的「评分标尺」一行会写明当前用的是哪一种。
+                </p>
+                <a href="{{ url_for('ai_models') }}" class="btn btn-secondary btn-sm w-100 mt-3">
+                    <i class="bi bi-sliders"></i> 管理模型与重训
+                </a>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><span><i class="bi bi-list-ol me-2"></i>分析流程</span></div>
+            <div class="card-body">
+                {% for step in ['视频抽帧解码', '33 点人体姿态提取', '自动切分挥拍动作', '13 项技术指标计算', '专业模板比对与打分', '生成改进建议与关键帧'] %}
+                <div class="d-flex align-items-start gap-3 mb-3">
+                    <span class="num" style="width:24px;height:24px;border-radius:50%;display:grid;place-items:center;
+                        background:rgba(255,90,31,.16);color:var(--brand);font-size:12px;flex:0 0 auto;">{{ loop.index }}</span>
+                    <span style="font-size:13px;color:var(--text-soft);">{{ step }}</span>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 分析中遮罩 -->
+<div class="modal fade" id="loadingModal" data-bs-backdrop="static" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content text-center p-4">
+            <div class="mx-auto mb-3" style="width:64px;height:64px;border-radius:50%;
+                 border:3px solid rgba(255,90,31,.2);border-top-color:var(--brand);
+                 animation:spin 1s linear infinite;"></div>
+            <h4 class="mb-2">正在分析动作…</h4>
+            <p class="mb-1" style="font-size:13px;">逐帧提取姿态关键点并计算技术指标</p>
+            <p class="mb-0 stat-hint">视频较长时可能需要 20–40 秒，请不要关闭页面</p>
+        </div>
+    </div>
+</div>
+<style>@keyframes spin { to { transform: rotate(360deg); } }</style>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    // 动作类型选择
+    document.querySelectorAll('#actionChips .chip').forEach(function (chip) {
+        chip.addEventListener('click', function () {
+            document.querySelectorAll('#actionChips .chip').forEach(function (c) {
+                c.classList.remove('brand');
+            });
+            chip.classList.add('brand');
+            document.getElementById('actionType').value = chip.dataset.value;
+        });
+    });
+
+    // 分析对象选择
+    document.querySelectorAll('#roiChips .chip').forEach(function (chip) {
+        chip.addEventListener('click', function () {
+            document.querySelectorAll('#roiChips .chip').forEach(function (c) {
+                c.classList.remove('brand');
+            });
+            chip.classList.add('brand');
+            document.getElementById('targetRoi').value = chip.dataset.value;
+        });
+    });
+
+    // 文件选择 / 拖拽
+    var input = document.getElementById('videoInput');
+    var zone = document.getElementById('dropZone');
+    var nameBox = document.getElementById('fileName');
+
+    function showName() {
+        if (input.files.length) {
+            var f = input.files[0];
+            nameBox.textContent = f.name + ' · ' + (f.size / 1048576).toFixed(1) + ' MB';
+        }
+    }
+    input.addEventListener('change', showName);
+
+    ['dragenter', 'dragover'].forEach(function (ev) {
+        zone.addEventListener(ev, function (e) {
+            e.preventDefault();
+            zone.classList.add('dragover');
+        });
+    });
+    ['dragleave', 'drop'].forEach(function (ev) {
+        zone.addEventListener(ev, function (e) {
+            e.preventDefault();
+            zone.classList.remove('dragover');
+        });
+    });
+    zone.addEventListener('drop', function (e) {
+        if (e.dataTransfer.files.length) {
+            input.files = e.dataTransfer.files;
+            showName();
+        }
+    });
+
+    // 提交时展示进度
+    document.getElementById('analysisForm').addEventListener('submit', function (e) {
+        if (!input.files.length) {
+            e.preventDefault();
+            alert('请先选择视频文件');
+            return;
+        }
+        var btn = document.getElementById('submitBtn');
+        btn.disabled = true;
+        btn.innerHTML = '<i class="bi bi-hourglass-split"></i> 分析中…';
+        new bootstrap.Modal(document.getElementById('loadingModal')).show();
+    });
+</script>
+{% endblock %}

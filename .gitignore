@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# 运行时数据
+instance/
+uploads/videos/*
+uploads/analysis_charts/*
+!uploads/videos/.gitkeep
+!uploads/analysis_charts/.gitkeep
+
+# 系统与编辑器
+.DS_Store
+.idea/
+.vscode/
+*.log

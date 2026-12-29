@@ -1,0 +1,90 @@
+{
+  "test_accuracy": 0.85,
+  "cv_mean": 0.8211,
+  "cv_std": 0.0227,
+  "n_samples": 2800,
+  "n_classes": 7,
+  "per_class": {
+    "削球": 400,
+    "反手弧圈": 400,
+    "反手推挡": 400,
+    "发球": 400,
+    "搓球": 400,
+    "正手弧圈": 400,
+    "正手攻球": 400
+  },
+  "classification_report": {
+    "削球": {
+      "precision": 0.88,
+      "recall": 0.88,
+      "f1-score": 0.88,
+      "support": 100
+    },
+    "反手弧圈": {
+      "precision": 0.7731958762886598,
+      "recall": 0.75,
+      "f1-score": 0.7614213197969544,
+      "support": 100
+    },
+    "反手推挡": {
+      "precision": 0.8235294117647058,
+      "recall": 0.84,
+      "f1-score": 0.8316831683168315,
+      "support": 100
+    },
+    "发球": {
+      "precision": 0.8979591836734694,
+      "recall": 0.88,
+      "f1-score": 0.888888888888889,
+      "support": 100
+    },
+    "搓球": {
+      "precision": 0.9504950495049505,
+      "recall": 0.96,
+      "f1-score": 0.9552238805970149,
+      "support": 100
+    },
+    "正手弧圈": {
+      "precision": 0.8888888888888888,
+      "recall": 0.88,
+      "f1-score": 0.8844221105527638,
+      "support": 100
+    },
+    "正手攻球": {
+      "precision": 0.7378640776699029,
+      "recall": 0.76,
+      "f1-score": 0.7487684729064039,
+      "support": 100
+    },
+    "accuracy": 0.85,
+    "macro avg": {
+      "precision": 0.8502760696843682,
+      "recall": 0.8499999999999999,
+      "f1-score": 0.8500582630084083,
+      "support": 700
+    },
+    "weighted avg": {
+      "precision": 0.8502760696843682,
+      "recall": 0.85,
+      "f1-score": 0.8500582630084083,
+      "support": 700
+    }
+  },
+  "features": [
+    "peak_wrist_speed",
+    "swing_time",
+    "tempo_ratio",
+    "backswing_amplitude",
+    "follow_through",
+    "torso_twist_range",
+    "hip_shoulder_separation",
+    "knee_bend",
+    "stance_width",
+    "com_shift",
+    "wrist_height_contact",
+    "torso_lean",
+    "path_efficiency"
+  ],
+  "source": "reference-synthesis",
+  "note": "基线模型由专业动作参考模板合成训练，投入真实标注视频后可重新训练提升"
+}

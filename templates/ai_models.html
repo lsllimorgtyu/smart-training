@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+{% block title %}模型与算法 · 智能训练{% endblock %}
+{% block page_name %}模型与算法{% endblock %}
+
+{% block content %}
+{% set am = model_status.action_model or {} %}
+<div class="page-head reveal">
+    <div>
+        <div class="section-eyebrow"><span class="dot"></span> MODEL OPS</div>
+        <h1>模型与算法</h1>
+        <div class="page-sub">动作分类模型、姿态提取与评分标尺</div>
+    </div>
+</div>
+
+<div class="row g-4">
+    <!-- 动作分析模型 -->
+    <div class="col-xl-7">
+        <div class="card h-100">
+            <div class="card-header">
+                <span><i class="bi bi-person-bounding-box me-2"></i>动作分类模型</span>
+                <span class="chip {{ 'green' if model_status.action_trained else '' }}">
+                    {{ '已加载' if model_status.action_trained else '未就绪' }}
+                </span>
+            </div>
+            <div class="card-body">
+                <p style="font-size:13.2px;line-height:1.9;">
+                    基于 MediaPipe 33 点姿态关键点，提取挥拍速度、转体幅度、髋肩分离、屈膝角度等
+                    <strong>13 项运动学指标</strong>，再与各动作的专业参考区间比对打分。
+                    分类模型负责在你没有指定动作时自动判断技术类型（{{ action_types|length }} 类）。
+                </p>
+
+                <div class="row g-3 mt-1">
+                    <div class="col-6 col-md-3">
+                        <div class="stat-hint">类别数</div>
+                        <div class="num" style="font-size:1.6rem;color:var(--text);">{{ am.n_classes or action_types|length }}</div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="stat-hint">特征维度</div>
+                        <div class="num" style="font-size:1.6rem;color:var(--text);">{{ (am.features | length) if am.features else 13 }}</div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="stat-hint">交叉验证</div>
+                        <div class="num" style="font-size:1.6rem;color:var(--cyan);">
+                            {{ ((am.cv_mean or 0) * 100) | round(1) }}%
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="stat-hint">训练样本</div>
+                        <div class="num" style="font-size:1.6rem;color:var(--text);">{{ am.n_samples or '—' }}</div>
+                    </div>
+                </div>
+
+                <div class="mt-3 p-3" style="border:1px solid var(--line);border-radius:12px;background:var(--surface-3);">
+                    <div class="stat-hint mb-2">训练来源</div>
+                    <div style="font-size:13px;color:var(--text);">
+                        {% if am.source == 'reference-synthesis' %}
+                        专业动作参考模板合成（基线）
+                        {% elif am.source == 'real-dataset' %}
+                        真实标注视频数据集
+                        {% elif am.source == 'database-annotations' %}
+                        数据库标注记录
+                        {% else %}
+                        {{ am.source or '未训练' }}
+                        {% endif %}
+                    </div>
+                    {% if am.note %}
+                    <div class="stat-hint mt-2" style="line-height:1.8;">{{ am.note }}</div>
+                    {% endif %}
+                </div>
+
+                <form method="POST" class="mt-3">
+                    <input type="hidden" name="action" value="train_action">
+                    <button class="btn btn-primary" data-confirm="将用专业参考模板重新训练动作分类模型，确定继续？">
+                        <i class="bi bi-arrow-repeat"></i> 重新训练基线模型
+                    </button>
+                </form>
+
+                <div class="mt-4">
+                    <div class="section-eyebrow">接入真实训练视频</div>
+                    <p class="mb-2" style="font-size:12.8px;line-height:1.9;">
+                        把视频按 <code style="color:var(--brand);">dataset/动作名/xxx.mp4</code> 放好，然后在项目根目录执行：
+                    </p>
+                    <pre class="mb-2" style="background:#04060b;border:1px solid var(--line);border-radius:10px;padding:12px 14px;
+                         color:#a5f3fc;font-size:12.5px;overflow-x:auto;">python -m action_analysis --dataset dataset</pre>
+                    <p class="mb-0 stat-hint" style="line-height:1.9;">
+                        每个动作建议 ≥ 15 段视频；训练完成后交叉验证准确率会写入
+                        <code>ml_models/action_model_meta.json</code>，页面数据自动更新。
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 算法说明 -->
+    <div class="col-xl-5">
+        <div class="card">
+            <div class="card-header"><span><i class="bi bi-diagram-2 me-2"></i>算法说明</span></div>
+            <div class="card-body">
+                <div class="metric-row">
+                    <div class="metric-name mb-1">姿态提取</div>
+                    <div class="stat-hint">MediaPipe Pose · 33 点 · 640px 输入</div>
+                </div>
+                <div class="metric-row">
+                    <div class="metric-name mb-1">动作分段</div>
+                    <div class="stat-hint">手腕速度峰值定位击球点 + 两侧速度谷底定引拍与随挥</div>
+                </div>
+                <div class="metric-row">
+                    <div class="metric-name mb-1">指标归一化</div>
+                    <div class="stat-hint">以「真肩宽」为单位（最正面投影与躯干长比例取大者），消除机位、身高与侧身角度差异</div>
+                </div>
+                <div class="metric-row">
+                    <div class="metric-name mb-1">评分</div>
+                    <div class="stat-hint">13 项指标对照专业区间，加权指数衰减打分</div>
+                </div>
+                <div class="metric-row">
+                    <div class="metric-name mb-1">分类器</div>
+                    <div class="stat-hint">RandomForest(320 棵) + StandardScaler</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><span><i class="bi bi-collection me-2"></i>支持的评分动作</span></div>
+            <div class="card-body">
+                <div class="d-flex flex-wrap gap-2">
+                    {% for a in action_types %}
+                    <span class="chip">{{ a }}</span>
+                    {% endfor %}
+                </div>
+                <p class="mt-3 mb-0 stat-hint" style="line-height:1.9;">
+                    上传时手动指定动作类型，评分对照该动作的专业模板；留空则由分类模型自动判断。
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

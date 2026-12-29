@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}分析记录 · 动作分析{% endblock %}
+{% block page_name %}分析记录{% endblock %}
+
+{% block content %}
+<div class="page-head reveal">
+    <div>
+        <div class="section-eyebrow"><span class="dot"></span> ANALYSIS ARCHIVE</div>
+        <h1>动作分析记录</h1>
+        <div class="page-sub">共 {{ stats.total }} 份报告 · 平均 {{ stats.avg_score }} 分 · 覆盖 {{ stats.players }} 名选手</div>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{{ url_for('export_all_data') }}" class="btn btn-secondary"><i class="bi bi-download"></i> 导出全部</a>
+        <a href="{{ url_for('upload_analysis') }}" class="btn btn-primary"><i class="bi bi-plus-lg"></i> 上传分析</a>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-body">
+        <form method="GET" class="row g-3 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label">按选手筛选</label>
+                <select class="form-select" name="player_id">
+                    <option value="">全部选手</option>
+                    {% for p in players %}
+                    <option value="{{ p.选手ID }}" {{ 'selected' if current_player == p.选手ID }}>{{ p.选手名称 }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">按动作筛选</label>
+                <select class="form-select" name="action_type">
+                    <option value="">全部动作</option>
+                    {% for a in action_types %}
+                    <option value="{{ a }}" {{ 'selected' if current_action == a }}>{{ a }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4 d-flex gap-2">
+                <button class="btn btn-primary flex-grow-1"><i class="bi bi-funnel"></i> 筛选</button>
+                <a href="{{ url_for('analysis_list') }}" class="btn btn-secondary">重置</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% if analyses %}
+<div class="row g-3">
+    {% for a in analyses %}
+    {% set s = a.标准度评分 or 0 %}
+    {% set color = '#34d399' if s >= 85 else ('#22d3ee' if s >= 75 else ('#fbbf24' if s >= 65 else '#fb7185')) %}
+    <div class="col-md-6 col-xl-4">
+        <div class="card h-100" style="margin-bottom:0;">
+            <div class="card-body">
+                <div class="d-flex align-items-start justify-content-between mb-3">
+                    <div>
+                        <div style="color:var(--text);font-size:15.5px;font-weight:700;">{{ a.动作类型 }}</div>
+                        <div class="stat-hint">
+                            {{ (a.player.选手名称 if a.player else '未知选手') }} ·
+                            {{ a.分析时间.strftime('%m-%d %H:%M') if a.分析时间 else '' }}
+                        </div>
+                    </div>
+                    <div class="text-end">
+                        <div class="num" style="font-size:1.85rem;line-height:1;color:{{ color }};">{{ s | round(0) | int }}</div>
+                        <div class="stat-hint">{{ get_rating_label(s) }}</div>
+                    </div>
+                </div>
+
+                <div class="metric-bar" style="margin-bottom:12px;">
+                    <span style="width:{{ s }}%;background:linear-gradient(90deg, {{ color }}, {{ color }}88);"></span>
+                </div>
+
+                <div class="stat-hint" style="min-height:38px;line-height:1.7;">
+                    {{ (a.改进建议 or '暂无建议')[:52] }}{% if a.改进建议 and a.改进建议|length > 52 %}…{% endif %}
+                </div>
+
+                <div class="d-flex gap-2 mt-3">
+                    <a href="{{ url_for('analysis_detail', analysis_id=a.分析ID) }}"
+                       class="btn btn-sm btn-primary flex-grow-1">
+                        <i class="bi bi-eye"></i> 查看报告
+                    </a>
+                    <a href="{{ url_for('export_player_data', player_id=a.选手ID) }}"
+                       class="btn btn-sm btn-secondary"><i class="bi bi-download"></i></a>
+                    <form method="POST" action="{{ url_for('delete_analysis', analysis_id=a.分析ID) }}" class="d-inline">
+                        <button class="btn btn-sm btn-secondary" data-confirm="确定删除这条分析记录？">
+                            <i class="bi bi-trash"></i>
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% else %}
+<div class="card">
+    <div class="card-body text-center py-5">
+        <i class="bi bi-clipboard-x" style="font-size:2.6rem;color:var(--muted);"></i>
+        <h4 class="mt-3">还没有分析记录</h4>
+        <p style="color:var(--muted);">上传一段训练视频，引擎会自动提取姿态并给出技术评估</p>
+        <a href="{{ url_for('upload_analysis') }}" class="btn btn-primary mt-2">
+            <i class="bi bi-camera-video"></i> 上传第一段视频
+        </a>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
