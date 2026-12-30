@@ -18,3 +18,7 @@ uploads/analysis_charts/*
 .idea/
 .vscode/
 *.log
+
+# WorkBuddy 本地工作数据与画布文件
+.workbuddy/
+*.miora

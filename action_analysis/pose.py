@@ -207,12 +207,38 @@ class PoseExtractor:
         self.close()
 
 
+def draw_dashed(image, p1, p2, color, thickness=2, dash=10, gap=6):
+    """画虚线（OpenCV 的 line 不支持虚线，按段切分）。"""
+    p1 = np.asarray(p1, dtype=float)
+    p2 = np.asarray(p2, dtype=float)
+    total = float(np.linalg.norm(p2 - p1))
+    if total < 1e-6:
+        return image
+    direction = (p2 - p1) / total
+    pos = 0.0
+    while pos < total:
+        a = p1 + direction * pos
+        b = p1 + direction * min(pos + dash, total)
+        cv2.line(image, (int(round(a[0])), int(round(a[1]))),
+                 (int(round(b[0])), int(round(b[1]))), color, thickness, cv2.LINE_AA)
+        pos += dash + gap
+    return image
+
+
 def draw_skeleton(image, landmarks, dominant_side="right", color=(46, 196, 255),
-                  wrist_color=(255, 92, 46), thickness=2):
-    """在图像上绘制骨架，高亮持拍手腕。返回绘制后的图像。"""
+                  wrist_color=(255, 92, 46), thickness=2, estimated=None,
+                  est_color=(150, 170, 190)):
+    """在图像上绘制骨架，高亮持拍手腕。返回绘制后的图像。
+
+    estimated: 长度 33 的布尔序列，标记该关节是「遮挡补全」的推断值——
+    与这些关节相连的骨骼画成虚线、关节点画空心圈，和真实检测区分开。
+    """
     if landmarks is None:
         return image
     h, w = image.shape[:2]
+    est = None
+    if estimated is not None:
+        est = [bool(v) for v in estimated]
     pts = {}
     for idx in {p for edge in SKELETON for p in edge}:
         x, y, _, vis = landmarks[idx]
@@ -222,10 +248,16 @@ def draw_skeleton(image, landmarks, dominant_side="right", color=(46, 196, 255),
 
     for a, b in SKELETON:
         if a in pts and b in pts:
-            cv2.line(image, pts[a], pts[b], color, thickness, cv2.LINE_AA)
+            if est is not None and (est[a] or est[b]):
+                draw_dashed(image, pts[a], pts[b], est_color, thickness)
+            else:
+                cv2.line(image, pts[a], pts[b], color, thickness, cv2.LINE_AA)
 
     for idx, pt in pts.items():
-        cv2.circle(image, pt, 3, color, -1, cv2.LINE_AA)
+        if est is not None and est[idx]:
+            cv2.circle(image, pt, 4, est_color, 1, cv2.LINE_AA)
+        else:
+            cv2.circle(image, pt, 3, color, -1, cv2.LINE_AA)
 
     wrist = R_WRIST if dominant_side == "right" else L_WRIST
     if wrist in pts:

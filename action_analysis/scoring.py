@@ -22,15 +22,23 @@ def _defaults(action):
     return ranges, weights
 
 
-def score_metrics(metrics, action):
-    """逐指标打分并加权得到总分。"""
+def score_metrics(metrics, action, unavailable=None):
+    """逐指标打分并加权得到总分。
+
+    unavailable: {指标: 原因} 或指标名集合 —— 这些指标因遮挡/跟踪不稳不参与评分，
+    权重在剩余可测指标之间重新归一，而不是给一个假数或按 0 分处理。
+    """
+    if unavailable is None:
+        unavailable = {}
+    elif not isinstance(unavailable, dict):
+        unavailable = {k: "遮挡未测" for k in unavailable}
     ranges, weights = _defaults(action)
     per_metric = {}
     total_w = 0.0
     total_s = 0.0
 
     for key, value in metrics.items():
-        if key not in ranges:
+        if key not in ranges or key in unavailable:
             continue
         lo, hi = ranges[key]
         s = robust_scale(value, lo, hi)
@@ -53,17 +61,21 @@ def score_metrics(metrics, action):
     # 简单加权平均仍会报 96 分"优秀"，这对指导毫无意义。
     # 这里用乘法折算（而非取最小值），既能惩罚短板，又不会被个别测量噪声直接归零：
     #   总分 = 加权均分 × (0.70 + 0.30 × 最弱项/100)
-    worst = min((info["score"] for info in per_metric.values()), default=weighted_mean)
-    overall = weighted_mean * (0.70 + 0.30 * worst / 100.0)
+    if per_metric:
+        worst = min(info["score"] for info in per_metric.values())
+        overall = weighted_mean * (0.70 + 0.30 * worst / 100.0)
+    else:
+        overall = 0.0
     return per_metric, overall
 
 
 def radar_scores(per_metric):
-    """把 13 个指标聚合成 6 维雷达数据。"""
+    """把 13 个指标聚合成 6 维雷达数据（没有任何可测指标的维度直接省略）。"""
     axes = []
     for name, keys in RADAR_AXES:
         vals = [per_metric[k]["score"] for k in keys if k in per_metric]
-        axes.append({"name": name, "score": round(float(np.mean(vals)), 1) if vals else 0.0})
+        if vals:
+            axes.append({"name": name, "score": round(float(np.mean(vals)), 1)})
     return axes
 
 
@@ -142,9 +154,22 @@ def build_feedback(per_metric, action):
     return issues, highlights, list(drills)
 
 
-def build_report(metrics, action):
-    per_metric, overall = score_metrics(metrics, action)
+def build_report(metrics, action, unavailable=None):
+    if unavailable is None:
+        unavailable = {}
+    elif not isinstance(unavailable, dict):
+        unavailable = {k: "遮挡未测" for k in unavailable}
+    per_metric, overall = score_metrics(metrics, action, unavailable)
     issues, highlights, drills = build_feedback(per_metric, action)
+    ranges, _weights = _defaults(action)
+    unmeasured = {}
+    for key, reason in unavailable.items():
+        if key in ranges:
+            unmeasured[key] = {
+                "label": METRIC_LABELS.get(key, key),
+                "unit": METRIC_UNITS.get(key, ""),
+                "reason": reason,
+            }
     weakest = None
     if per_metric:
         wkey, winfo = min(per_metric.items(), key=lambda kv: kv[1]["score"])
@@ -159,8 +184,9 @@ def build_report(metrics, action):
     return {
         "per_metric": per_metric,
         "overall": round(float(overall), 1),
-        "rating": rating_label(overall),
+        "rating": rating_label(overall) if per_metric else "数据不足",
         "weakest": weakest,
+        "unmeasured": unmeasured,
         "radar": radar_scores(per_metric),
         "issues": issues,
         "highlights": highlights,

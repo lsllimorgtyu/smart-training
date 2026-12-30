@@ -147,6 +147,11 @@ def download_analysis(analysis_id):
         ("标准来源", standard_text),
         ("最弱环节", weakest_text),
     ]
+    if report.get('n_swings'):
+        _best = report.get('best') or {}
+        overview.insert(5, ("动作评分口径", "逐动作评分，共识别 %s 个动作；均分 %.1f，最佳为第 %s 板 %.1f 分（%s）" % (
+            report.get('n_swings'), score, _best.get('index'), float(_best.get('score') or 0),
+            _best.get('rating') or '')))
     if video:
         overview += [
             ("视频规格", "%s · %.2f 秒 · %.1f fps" % (
@@ -155,6 +160,23 @@ def download_analysis(analysis_id):
             ("分析帧数", "%s 帧（检出姿态 %s 帧）" % (
                 video.get('frames_analyzed') or 0, video.get('pose_frames') or 0)),
         ]
+    occ = report.get('occlusion') or {}
+    if occ.get('coverage'):
+        cov = occ.get('coverage') or {}
+        un_top = report.get('unmeasured') or {}
+        if isinstance(un_top, dict):
+            un_names = [str((v or {}).get('label') or k) for k, v in un_top.items()]
+        else:
+            un_names = []
+        overview.append((
+            "遮挡情况",
+            "逐帧可信率：下肢 %d%% · 躯干/髋 %d%% · 持拍手腕 %d%%%s；遮挡补全关节 %s 个" % (
+                100 * float(cov.get('legs') or 0), 100 * float(cov.get('torso') or 0),
+                100 * float(cov.get('wrist') or 0),
+                ("；未计入评分的指标：" + "、".join(un_names)) if un_names else "",
+                occ.get('repaired_joints') or 0)))
+    for w in (report.get('warnings') or []):
+        overview.append(("拍摄提示", w))
     for k, v in overview:
         ws.append([k, v])
 
@@ -167,7 +189,7 @@ def download_analysis(analysis_id):
         c.fill = _HEAD_FILL
     layers = [
         ("① 指标级", "%.0f 分 · %s" % (score, report.get('rating') or get_rating_label(score)),
-         "13 项运动学指标逐项对照参考区间，按权重加权并做短板折算"),
+         "可测运动学指标逐项对照参考区间（被遮挡部位自动剔除并在明细中标为未测），按权重加权并做短板折算"),
     ]
     if curve:
         layers.append(("② 速度节奏", "吻合度 %s%% · %s" % (curve.get('match'), curve.get('verdict')),
@@ -210,6 +232,16 @@ def download_analysis(analysis_id):
             info.get('weight'),
             info.get('note') or '',
         ])
+    # 因遮挡未计入评分的指标：明确写出来，不要让人以为漏了
+    unmeasured = report.get('unmeasured') or {}
+    if isinstance(unmeasured, dict):
+        for key, info in unmeasured.items():
+            info = info or {}
+            rows.append([
+                info.get('label') or key,
+                "—", info.get('unit') or '', "—", "—", "未测（遮挡）", "",
+                info.get('reason') or '对应部位被遮挡，可信帧不足',
+            ])
     if rows:
         _sheet_table(ws, ["指标", "实测值", "单位", "参考区间", "得分", "状态", "权重", "专业做法"],
                      rows, widths=(18, 12, 10, 18, 8, 10, 8, 62))
@@ -339,6 +371,29 @@ def download_analysis(analysis_id):
     else:
         ws.append([report.get('trajectory_error') or "本段视频数据不足，未能做空间轨迹对比。"])
         ws.column_dimensions['A'].width = 70
+
+    swings = report.get('swings') or []
+    if swings:
+        ws = wb.create_sheet("逐动作评分")
+        ws.append(["逐动作评分（按动作切分，每板单独评分，最多 3 张「你的动作 | 标准位置」对照关键帧）"])
+        ws.merge_cells('A1:G1')
+        ws['A1'].font = Font(bold=True, size=13)
+        ws.append([])
+        rows = []
+        for sw in swings:
+            weak = sw.get('weakest') or {}
+            rows.append([
+                sw.get('label') or ("第 %s 板" % sw.get('index')),
+                "%.2f - %.2f" % (float((sw.get('time') or {}).get('start') or 0),
+                                 float((sw.get('time') or {}).get('end') or 0)),
+                (sw.get('action') or {}).get('type') or '',
+                float(sw.get('score') or 0),
+                sw.get('rating') or '',
+                ("%s %.1f 分" % (weak.get('label'), float(weak.get('score') or 0))) if weak else '',
+                sw.get('evaluation') or sw.get('summary') or '',
+            ])
+        _sheet_table(ws, ["序号", "时间区间(s)", "动作类型", "评分", "评级", "最弱项", "一句话评价"],
+                     rows, widths=(10, 16, 14, 8, 8, 18, 64))
 
     output = io.BytesIO()
     wb.save(output)
@@ -579,6 +634,8 @@ def upload_analysis():
         if subject.get('multi_person') and subject.get('coverage', 1) < 0.85:
             flash('画面中检测到多人，已按位置锁定其中一个选手分析；'
                   '如果分析的不是本人，请在上传时把「分析对象」指定为左侧或右侧。', 'warning')
+        for _w in (result.get('warnings') or []):
+            flash(_w, 'warning')
 
         try:
             player = Player.query.filter_by(选手名称=player_name).first()
@@ -600,7 +657,13 @@ def upload_analysis():
             )
             db.session.add(analysis)
             db.session.commit()
-            flash('分析完成：%s 综合评分 %.1f 分（%s）' % (final_type, result['score'], result['rating']), 'success')
+            _best = result.get('best') or {}
+            if result.get('n_swings'):
+                flash('分析完成：共识别 %d 个有效动作，平均 %.1f 分（%s）；最佳为第 %s 板 %.1f 分（%s）' % (
+                    result.get('n_swings') or 0, result['score'], result['rating'],
+                    _best.get('index'), float(_best.get('score') or 0), _best.get('rating') or ''), 'success')
+            else:
+                flash('分析完成：%s 综合评分 %.1f 分（%s）' % (final_type, result['score'], result['rating']), 'success')
             return redirect(url_for('analysis_detail', analysis_id=analysis.分析ID))
         except Exception as exc:
             db.session.rollback()
@@ -644,15 +707,46 @@ def analysis_detail(analysis_id):
 
     keyframe_urls = []
     asset_id = payload.get('asset_id') or analysis.图表路径
-    for name in payload.get('keyframes') or []:
-        if asset_id:
-            keyframe_urls.append(url_for('analysis_asset', filename='%s/%s' % (asset_id, name)))
+    swing_cards = []
+    for sw in payload.get('swings') or []:
+        kfs = []
+        for kf in sw.get('keyframes') or []:
+            if asset_id and isinstance(kf, dict) and kf.get('file'):
+                chips = []
+                for d in kf.get('deltas') or []:
+                    nd = int(d.get('decimals') or 1)
+                    dv = float(d.get('delta') or 0)
+                    sign = '+' if dv > 0 else ('-' if dv < 0 else '')
+                    chips.append({
+                        'label': d.get('label') or '',
+                        'unit': d.get('unit') or '',
+                        'text': '%s%.*f%s' % (sign, nd, abs(dv), d.get('unit') or ''),
+                        'cls': 'up' if dv > 0 else ('down' if dv < 0 else 'same'),
+                        'detail': '%s → %s' % (d.get('user'), d.get('std')),
+                    })
+                kfs.append({
+                    'slot': kf.get('slot'),
+                    'label': kf.get('label') or '',
+                    'url': url_for('analysis_asset', filename='%s/%s' % (asset_id, kf['file'])),
+                    'deltas': kf.get('deltas') or [],
+                    'chips': chips,
+                    'notes': kf.get('notes') or [],
+                    'skipped': kf.get('skipped') or [],
+                    'clamped': bool(kf.get('clamped')),
+                })
+        swing_cards.append({'sw': sw, 'keyframes': kfs})
+    if not swing_cards:
+        for name in payload.get('keyframes') or []:
+            fname = name if isinstance(name, str) else (name or {}).get('file')
+            if asset_id and fname:
+                keyframe_urls.append(url_for('analysis_asset', filename='%s/%s' % (asset_id, fname)))
 
     return render_template('analysis_detail.html',
                            analysis=analysis,
                            player=player,
                            report=payload,
                            keyframe_urls=keyframe_urls,
+                           swing_cards=swing_cards,
                            action_types=ACTION_TYPES,
                            video_url=_video_url(analysis.视频路径))
 
@@ -749,6 +843,8 @@ def reanalyze_analysis(analysis_id):
     if not result.get('ok'):
         flash(result.get('reason') or '未能识别到有效动作', 'warning')
         return redirect(url_for('analysis_detail', analysis_id=analysis_id))
+    for _w in (result.get('warnings') or []):
+        flash(_w, 'warning')
 
     try:
         analysis.动作类型 = action_type
@@ -759,9 +855,16 @@ def reanalyze_analysis(analysis_id):
         analysis.图表路径 = result.get('asset_id') or ''
         analysis.分析时间 = datetime.now()
         db.session.commit()
-        flash('已重新分析：%s 综合评分 %.1f 分（分析对象：%s）' % (
-            action_type, result['score'],
-            {'left': '左侧选手', 'right': '右侧选手', 'center': '画面中间'}.get(roi, '自动判断')), 'success')
+        _best = result.get('best') or {}
+        if result.get('n_swings'):
+            flash('已重新分析：共识别 %d 个动作，平均 %.1f 分，最佳第 %s 板 %.1f 分（分析对象：%s）' % (
+                result.get('n_swings') or 0, result['score'], _best.get('index'),
+                float(_best.get('score') or 0),
+                {'left': '左侧选手', 'right': '右侧选手', 'center': '画面中间'}.get(roi, '自动判断')), 'success')
+        else:
+            flash('已重新分析：%s 综合评分 %.1f 分（分析对象：%s）' % (
+                action_type, result['score'],
+                {'left': '左侧选手', 'right': '右侧选手', 'center': '画面中间'}.get(roi, '自动判断')), 'success')
     except Exception as exc:
         db.session.rollback()
         current_app.logger.error('保存重新分析结果失败: %s', exc, exc_info=True)

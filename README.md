@@ -2,7 +2,7 @@
 
 从乒乓球赛事编排系统中抽离出的**智能训练**独立系统，聚焦视频动作分析：
 
-- **上传分析**：上传训练视频，基于 MediaPipe 33 点姿态识别，自动切分挥拍，按 13 项运动学指标对比专业模板打分并生成改进建议。
+- **上传分析**：上传训练视频，基于 MediaPipe 33 点姿态识别，自动切分多个挥拍动作，对**每个动作**按 13 项运动学指标对比专业模板打分并给出改进建议；每个动作输出引拍 / 击球 / 随挥 3 张「你的动作（黄）vs 标准位（绿）」左右对照图。
 - **分析记录**：按选手 / 动作类型筛选历史报告，支持导出 Excel、删除记录。
 - **视频工作室**：最近分析视频与关键帧预览，一键跳转完整技术报告。
 - **模型与算法**：查看动作分类模型状态、重训基线模型、查看算法说明与支持的评分动作。
@@ -73,3 +73,12 @@ python -m action_analysis --dataset dataset
 
 - `uploads/videos/`、`uploads/analysis_charts/` 与 `instance/` 属于运行时数据，已加入 `.gitignore`。
 - 预置的动作分类模型位于 `ml_models/`，首次启动无需重新训练即可使用。
+
+## 变更记录 / 二次开发
+
+- [`docs/开发变更说明.md`](docs/开发变更说明.md)：**本轮改动的开发者接手文档** ——
+  动作级评分口径（`swings[]`）、关键帧左右对照图（`standard_pose.py`）、
+  遮挡感知与补全（`occlusion.py`）、结果 JSON 结构（`version 3.1`）、导出与页面的改动点、已知限制与验证方式。
+- [`docs/analysis_flow.html`](docs/analysis_flow.html)：智能分析从上传到出分的完整逻辑流程图。
+- [`docs/standard_pose_feasibility.html`](docs/standard_pose_feasibility.html)：标准位骨架可行性评审稿。
+

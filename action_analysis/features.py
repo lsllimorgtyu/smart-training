@@ -277,6 +277,16 @@ def build_series(seq):
     # z 通道是否真的带信息：手机竖拍/正面机位时，前后方向几乎只靠 z 表达
     z_rel = wrist3[:, 2] - sh_c3[:, 2]
 
+    occ = seq.get("occlusion")
+    occ_series = None
+    if occ is not None:
+        # 各部位逐帧可信度随序列一起携带，aggregate 里按动作窗口统计覆盖率
+        occ_series = {
+            "legs": np.asarray(occ["legs_ok"], dtype=bool),
+            "torso": np.asarray(occ["torso_ok"], dtype=bool),
+            "wrist": np.asarray(occ["arm_ok"][dominant], dtype=bool),
+        }
+
     return {
         "times": times,
         "dt": dt,
@@ -285,6 +295,7 @@ def build_series(seq):
         "shoulder_width": shoulder_width,
         "dominant": dominant,
         "valid": valid,
+        "occlusion": occ_series,
         "wrist": wrist,
         "wrist_speed": wrist_speed,
         "sh_center": sh_c,
@@ -512,6 +523,15 @@ def aggregate(series, window):
         "kept_ratio": round(float(keep.mean()), 3),
         "window_seconds": round(float(times[-1] - times[0]), 3),
     }
+    occ_series = series.get("occlusion")
+    if occ_series:
+        v = np.asarray(series["valid"], dtype=bool)[sl]
+        denom = max(int(v.sum()), 1)
+        coverage = {}
+        for part in ("legs", "torso", "wrist"):
+            arr = np.asarray(occ_series[part], dtype=bool)[sl]
+            coverage[part] = round(float((arr & v).sum()) / denom, 3)
+        quality["coverage"] = coverage
     return metrics, quality
 
 
@@ -596,10 +616,14 @@ def extract(seq, contact_hint=None):
             best = cand
             break
 
-    window = best["window"]
-    metrics = best["metrics"]
-    quality = best["quality"]
+    return _swing_payload(seq, series, best["window"], best["metrics"],
+                          best["quality"], detection_rate, len(candidates),
+                          bool(best["ok"]))
 
+
+def _swing_payload(seq, series, window, metrics, quality, detection_rate,
+                   swings_detected, quality_ok):
+    """由单个挥拍窗口组装一份完整特征字典（extract 与 extract_swings 共用）。"""
     back, contact, follow = window["back"], window["contact"], window["follow"]
     t = np.asarray(series["times"], dtype=float)
     lo = max(0, back - int(round(0.35 / series["dt"])))
@@ -649,7 +673,7 @@ def extract(seq, contact_hint=None):
 
     return {
         "ok": True,
-        "quality_ok": bool(best["ok"]),
+        "quality_ok": bool(quality_ok),
         "detection_rate": detection_rate,
         "dominant": series["dominant"],
         "metrics": metrics,
@@ -659,7 +683,7 @@ def extract(seq, contact_hint=None):
             "back": int(back), "contact": int(contact), "follow": int(follow),
             "t_back": float(t[back]), "t_contact": float(t[contact]), "t_follow": float(t[follow]),
         },
-        "swings_detected": len(candidates),
+        "swings_detected": int(swings_detected),
         "series": {
             "t": downsample(t[seg] - t[lo]),
             "speed": downsample(np.asarray(series["wrist_speed"])[seg] / sw),
@@ -680,6 +704,62 @@ def extract(seq, contact_hint=None):
             "follow": int(frame_indices[follow]) if frame_indices is not None else follow,
         },
     }
+
+
+def extract_swings(seq, max_swings=8, min_gap=0.40, max_overlap=0.35):
+    """按动作切分整段视频：每个挥拍峰生成一份与 extract 同构的特征字典。
+
+    与 extract 的差别只有两点：不再只留最强的一板，而是把整段视频里每个
+    质量合格的挥拍都单独算一遍（时间升序）；相邻两板若窗口重叠过半，
+    只保留峰值更强的那一板，避免同一板球被拆成两次。
+
+    返回 (swings, detection_rate)。swings 里每条都带有 quality_ok 标记，
+    没有合格动作时调用方可以决定是否降级使用。
+    """
+    series = build_series(seq)
+    candidates = detect_swings(series, min_gap=min_gap,
+                               max_candidates=max(int(max_swings) * 2, 8))
+    valid = np.asarray(seq["valid"], dtype=bool)
+    detection_rate = float(valid.sum()) / max(valid.size, 1)
+    if not candidates:
+        return [], detection_rate
+
+    times = np.asarray(series["times"], dtype=float)
+    speed = np.asarray(series["wrist_speed"], dtype=float)
+    picked = []
+    for idx in candidates:
+        window = dict(zip(("back", "contact", "follow"), _phase_bounds(series, idx)))
+        back, contact, follow = window["back"], window["contact"], window["follow"]
+        if follow - back < 4:
+            continue
+        overlap = False
+        for (b2, f2, _idx2) in picked:
+            inter = max(0, min(follow, f2) - max(back, b2))
+            denom = max(1, min(follow - back, f2 - b2))
+            if inter / float(denom) > max_overlap:
+                overlap = True
+                break
+        if overlap:
+            continue
+        picked.append((back, follow, idx))
+
+    if not picked:
+        return [], detection_rate
+
+    # 取峰值最强的若干板，再按时间排序
+    picked.sort(key=lambda it: float(speed[it[2]]), reverse=True)
+    picked = picked[:max(1, int(max_swings))]
+    picked.sort(key=lambda it: float(times[it[2]]))
+
+    swings = []
+    for (back, follow, idx) in picked:
+        window = dict(zip(("back", "contact", "follow"), (back, idx, follow)))
+        metrics, quality = aggregate(series, window)
+        out = _swing_payload(seq, series, window, metrics, quality,
+                             detection_rate, len(picked), bool(_passes_quality(quality)))
+        out["peak"] = float(speed[idx])
+        swings.append(out)
+    return swings, detection_rate
 
 
 def extract_samples(seq, max_overlap=0.55, max_swings=24):

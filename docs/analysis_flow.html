@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>智能分析功能逻辑流程 · smart-training</title>
+<style>
+:root{
+  --bg:#070b14; --panel:#0e1728; --panel2:#111d33; --line:rgba(130,165,215,.16);
+  --text:#e9f0fa; --muted:#8ea3c0; --dim:#657a97;
+  --cyan:#22d3ee; --orange:#ff9a4d; --violet:#a78bfa; --green:#34d399;
+  --amber:#fbbf24; --red:#f87171; --blue:#7fb4ff;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:74px}
+body{
+  margin:0;color:var(--text);line-height:1.66;-webkit-font-smoothing:antialiased;
+  background:
+    radial-gradient(1200px 700px at 12% -6%,rgba(34,211,238,.13),transparent 60%),
+    radial-gradient(900px 620px at 96% 2%,rgba(255,154,77,.10),transparent 55%),
+    radial-gradient(800px 600px at 50% 110%,rgba(167,139,250,.07),transparent 60%),
+    var(--bg);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",sans-serif;
+}
+a{color:inherit;text-decoration:none}
+code{font-family:var(--mono);font-size:12px;background:rgba(34,211,238,.09);color:#a5eeff;padding:1px 6px;border-radius:5px;white-space:nowrap}
+.wrap{max-width:1280px;margin:0 auto;padding:0 28px}
+
+/* ---------- top bar ---------- */
+.topbar{position:sticky;top:0;z-index:60;backdrop-filter:blur(16px);background:rgba(7,11,20,.84);border-bottom:1px solid var(--line)}
+.topbar .wrap{display:flex;align-items:center;gap:18px;height:58px}
+.brand{display:flex;gap:10px;align-items:center;font-weight:700;white-space:nowrap;font-size:14px}
+.brand .mark{width:26px;height:26px;border-radius:8px;background:linear-gradient(135deg,var(--cyan),var(--orange));display:grid;place-items:center;font-size:12px;color:#04101a;font-weight:800;letter-spacing:-.02em}
+.nav{display:flex;gap:3px;overflow:auto;scrollbar-width:none}
+.nav::-webkit-scrollbar{display:none}
+.nav a{padding:6px 11px;border-radius:8px;font-size:13px;color:var(--muted);white-space:nowrap;transition:.18s}
+.nav a:hover{color:var(--text);background:rgba(255,255,255,.05)}
+.nav a.active{color:#031318;background:linear-gradient(135deg,#22d3ee,#5eead4);font-weight:700}
+
+/* ---------- hero ---------- */
+.hero{padding:60px 0 34px;position:relative}
+.eyebrow{display:inline-flex;align-items:center;gap:9px;font-size:11.5px;letter-spacing:.22em;color:var(--cyan);font-weight:700;text-transform:uppercase}
+.eyebrow::before{content:"";width:26px;height:1px;background:var(--cyan)}
+h1{font-size:clamp(32px,4.4vw,52px);line-height:1.13;margin:16px 0 14px;letter-spacing:-.015em;font-weight:800}
+h1 .grad{background:linear-gradient(100deg,#8bf4ff 0%,#22d3ee 38%,#ffb067 96%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{max-width:860px;color:var(--muted);font-size:15.5px;margin:0}
+.hero-stats{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-top:32px}
+.stat{background:linear-gradient(180deg,rgba(20,32,54,.92),rgba(12,20,36,.72));border:1px solid var(--line);border-radius:14px;padding:13px 16px}
+.stat b{display:block;font-size:23px;font-family:var(--mono);line-height:1.25;color:var(--cyan)}
+.stat:nth-child(2) b{color:var(--orange)}
+.stat:nth-child(3) b{color:var(--violet)}
+.stat:nth-child(4) b{color:var(--green)}
+.stat:nth-child(5) b{color:var(--amber)}
+.stat span{font-size:12px;color:var(--muted)}
+
+/* ---------- section shell ---------- */
+section{padding:46px 0;border-top:1px solid rgba(130,165,215,.10)}
+.sec-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:22px}
+.sec-head h2{font-size:26px;margin:8px 0 0;font-weight:750;letter-spacing:-.01em}
+.sec-head p{margin:8px 0 0;color:var(--muted);font-size:14px;max-width:820px}
+.sec-no{font-family:var(--mono);color:var(--dim);font-size:12px;border:1px solid var(--line);padding:3px 10px;border-radius:999px;white-space:nowrap}
+
+/* ---------- callout / cards ---------- */
+.callout{border:1px solid rgba(34,211,238,.28);background:linear-gradient(135deg,rgba(34,211,238,.08),rgba(255,154,77,.05));border-radius:16px;padding:18px 20px;display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:start;margin-bottom:16px}
+.callout .ico{width:34px;height:34px;border-radius:10px;background:rgba(34,211,238,.14);border:1px solid rgba(34,211,238,.35);display:grid;place-items:center;color:var(--cyan);font-weight:800;font-family:var(--mono);font-size:13px}
+.callout h3{margin:0 0 6px;font-size:15px}
+.callout ul{margin:0;padding-left:18px;color:#c6d5e8;font-size:13.5px}
+.callout li{margin:3px 0}
+.callout li b{color:#fff}
+.cards4{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.card{--c:var(--cyan);background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 18px 16px;position:relative;overflow:hidden}
+.card::before{content:"";position:absolute;inset:0 0 auto 0;height:2px;background:linear-gradient(90deg,var(--c),transparent 85%)}
+.card h3{margin:0 0 6px;font-size:14.5px;display:flex;align-items:center;gap:8px;color:#fff}
+.card h3 .dot{width:7px;height:7px;border-radius:50%;background:var(--c);box-shadow:0 0 10px var(--c)}
+.card p{margin:0;font-size:13px;color:var(--muted)}
+.card .k{font-family:var(--mono);font-size:11.5px;color:var(--c);margin-bottom:8px;display:block;word-break:break-word}
+
+/* ---------- hierarchy ---------- */
+.tiers{display:flex;flex-direction:column}
+.tier{--c:var(--cyan);display:grid;grid-template-columns:190px 1fr;gap:20px;padding:16px 18px;border:1px solid var(--line);border-radius:16px;background:linear-gradient(120deg,rgba(18,30,52,.85),rgba(11,18,32,.68));transition:.2s}
+.tier:hover{border-color:rgba(130,165,215,.34)}
+.tier.l0{--c:var(--cyan);border-color:rgba(34,211,238,.42);box-shadow:0 14px 34px -22px rgba(34,211,238,.6)}
+.tier.l1{--c:#5eead4;border-color:rgba(94,234,212,.32)}
+.tier.l2{--c:var(--orange);border-color:rgba(255,154,77,.28)}
+.tier.l3{--c:var(--violet);border-color:rgba(167,139,250,.26);background:linear-gradient(120deg,rgba(17,24,44,.82),rgba(10,15,28,.66))}
+.tier.l4{--c:#8fa3c0;border-style:dashed;background:rgba(9,14,25,.55)}
+.tier-label .lv{font-family:var(--mono);font-size:11px;color:var(--c);letter-spacing:.1em;font-weight:700}
+.tier-label b{display:block;font-size:15.5px;margin:2px 0 1px}
+.tier-label small{color:var(--dim);font-size:11.5px;line-height:1.5;display:block}
+.chips{display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start}
+.chip{display:flex;flex-direction:column;gap:1px;padding:8px 11px;border-radius:10px;border:1px solid rgba(130,165,215,.16);background:rgba(8,14,26,.62);min-width:138px;max-width:100%;transition:.18s}
+.chip:hover{border-color:rgba(34,211,238,.38);transform:translateY(-1px)}
+.chip code{font-family:var(--mono);font-size:11.8px;color:#d6e9ff;background:none;padding:0;white-space:normal}
+.chip span{font-size:11px;color:var(--dim);line-height:1.45}
+.tier.l0 .chip code{color:#9ff3ff}
+.tier.l2 .chip code{color:#ffd0ab}
+.tier.l3 .chip code{color:#d5c8ff}
+.tier.l4 .chip{opacity:.86}
+.tier-arrow{display:grid;grid-template-columns:190px 1fr;gap:20px;padding:4px 18px;color:var(--dim);font-size:11.5px}
+.tier-arrow i{font-style:normal;grid-column:2;display:flex;align-items:center;gap:8px}
+.tier-arrow i::before{content:"";width:1px;height:18px;background:linear-gradient(180deg,transparent,rgba(34,211,238,.6));display:block}
+.tier-arrow b{font-weight:500;color:#7f95b3;font-family:var(--mono);font-size:10.8px}
+
+/* ---------- flow ---------- */
+.flow-toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.btn{border:1px solid var(--line);background:rgba(18,28,48,.8);color:var(--muted);font-size:12.5px;padding:6px 13px;border-radius:999px;cursor:pointer;transition:.15s;font-family:inherit}
+.btn:hover{color:#fff;border-color:rgba(34,211,238,.4)}
+.btn.on{background:linear-gradient(135deg,rgba(34,211,238,.2),rgba(34,211,238,.06));color:#c3f6ff;border-color:rgba(34,211,238,.5);font-weight:600}
+.tool-hint{font-size:12px;color:var(--dim);margin-left:4px}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--muted);flex-wrap:wrap;margin-left:auto}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.flow-card{background:linear-gradient(180deg,rgba(11,19,34,.92),rgba(8,13,24,.86));border:1px solid var(--line);border-radius:20px;padding:10px 8px 4px;overflow-x:auto}
+#flowSvg{width:100%;min-width:1000px;height:auto;display:block;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+#flowSvg text{user-select:none}
+.fnode{fill:#0f1b31;stroke:rgba(34,211,238,.4);stroke-width:1.2}
+.node{cursor:pointer;transition:filter .18s}
+.node:hover .fnode{stroke:#67e8f9;filter:drop-shadow(0 0 12px rgba(34,211,238,.35))}
+.node:hover .ntitle{fill:#fff}
+.ntitle{fill:#eaf4ff;font-size:15px;font-weight:650}
+.ncode{fill:#7d93b1;font-size:10.6px;font-family:var(--mono)}
+.nnum{fill:#04131f;font-weight:800;font-size:10.5px;font-family:var(--mono);text-anchor:middle}
+.nnumc{fill:var(--cyan)}
+.edge{stroke:rgba(34,211,238,.55);stroke-width:1.8;fill:none}
+.branch{transition:opacity .28s ease}
+.branch rect.bcard{stroke-width:1}
+.brtitle{font-size:12.5px;font-weight:700}
+.brbadge{font-family:var(--mono);font-size:10.5px;font-weight:800}
+.brtext{font-size:11.2px;fill:#9fb3cd}
+.subbox{stroke-width:1}
+.subname{font-size:11.5px;font-weight:700}
+.subfile{font-size:9px;font-family:var(--mono)}
+.subdesc{font-size:9.4px;fill:#9fb3cd}
+.flow-card.only-main .branch{opacity:0;pointer-events:none}
+.flow-note{margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;font-size:12.5px;color:var(--dim)}
+.flow-note span{display:inline-flex;align-items:center;gap:6px}
+.flow-note code{font-size:11.5px}
+
+/* ---------- tables ---------- */
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:16px;background:var(--panel)}
+table{width:100%;border-collapse:collapse;font-size:13px;min-width:900px}
+th{text-align:left;padding:11px 14px;color:var(--muted);font-weight:600;font-size:11.5px;letter-spacing:.05em;background:rgba(255,255,255,.035);border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:11px 14px;border-bottom:1px solid rgba(130,165,215,.09);vertical-align:top;color:#cfdcee}
+tr:last-child td{border-bottom:none}
+tbody tr:hover{background:rgba(34,211,238,.03)}
+td small{color:var(--dim);display:block;font-size:11.5px;margin-top:2px}
+.sev{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:999px;white-space:nowrap;border:1px solid transparent}
+.sev.err{color:#ffb9b9;background:rgba(248,113,113,.13);border-color:rgba(248,113,113,.3)}
+.sev.warn{color:#ffe6a8;background:rgba(251,191,36,.12);border-color:rgba(251,191,36,.3)}
+.sev.info{color:#cfe3ff;background:rgba(127,180,255,.12);border-color:rgba(127,180,255,.28)}
+.sev.model{color:#e0d4ff;background:rgba(167,139,250,.14);border-color:rgba(167,139,250,.3)}
+.sev.ok{color:#b9f8e0;background:rgba(52,211,153,.12);border-color:rgba(52,211,153,.3)}
+.mono{font-family:var(--mono);font-size:12px;color:#a5eeff}
+
+/* ---------- standard ---------- */
+.std-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:14px}
+.std-card{--c:var(--cyan);background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px 18px}
+.std-card .tag{display:inline-flex;font-size:11px;font-weight:700;letter-spacing:.06em;padding:2px 9px;border-radius:999px;color:var(--c);background:rgba(34,211,238,.08);border:1px solid rgba(34,211,238,.26);margin-bottom:8px}
+.std-card h3{margin:0 0 6px;font-size:15px}
+.std-card p{margin:0;font-size:13px;color:var(--muted)}
+.std-card.active{border-color:rgba(34,211,238,.4);background:linear-gradient(160deg,rgba(34,211,238,.08),rgba(14,23,40,.9))}
+.std-card.pending{--c:var(--amber);border-style:dashed}
+.std-card.pending .tag{color:var(--amber);background:rgba(251,191,36,.08);border-color:rgba(251,191,36,.28)}
+.std-card.ref{--c:var(--violet)}
+.std-card.ref .tag{color:var(--violet);background:rgba(167,139,250,.1);border-color:rgba(167,139,250,.28)}
+.formula-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-bottom:16px}
+.formula{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:15px 17px}
+.formula h4{margin:0 0 4px;font-size:14px;display:flex;align-items:center;gap:8px}
+.formula h4 .n{width:21px;height:21px;border-radius:7px;background:rgba(34,211,238,.14);color:var(--cyan);font-family:var(--mono);font-size:11px;display:grid;place-items:center;font-weight:800}
+.formula .expr{font-family:var(--mono);font-size:12.3px;color:#d7f5ff;background:rgba(7,13,24,.78);border:1px solid rgba(34,211,238,.16);border-radius:10px;padding:9px 12px;margin:8px 0 6px;line-height:1.75;overflow-x:auto}
+.formula p{margin:0;font-size:12.5px;color:var(--muted)}
+.formula.md3{grid-column:span 2}
+.block-title{display:flex;align-items:center;gap:10px;margin:22px 0 10px;font-size:15px;font-weight:700}
+.block-title small{font-weight:400;color:var(--dim);font-size:12px}
+.block-title::before{content:"";width:4px;height:16px;border-radius:2px;background:var(--cyan)}
+.note-list{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(2,1fr);gap:8px 18px}
+.note-list li{position:relative;padding-left:16px;font-size:13px;color:#c3d2e6}
+.note-list li::before{content:"";position:absolute;left:0;top:8px;width:6px;height:6px;border-radius:50%;background:var(--orange);opacity:.85}
+.note-list li b{color:#fff}
+
+/* ---------- model ---------- */
+.verdict{border:1px solid rgba(255,154,77,.3);background:linear-gradient(135deg,rgba(255,154,77,.09),rgba(167,139,250,.05));border-radius:16px;padding:18px 20px;margin-bottom:16px}
+.verdict h3{margin:0 0 8px;font-size:15.5px;display:flex;gap:9px;align-items:center}
+.verdict h3 .badge{font-size:11px;font-weight:700;color:var(--orange);border:1px solid rgba(255,154,77,.35);background:rgba(255,154,77,.1);padding:2px 9px;border-radius:999px}
+.verdict ol{margin:0;padding-left:20px;color:#d0dceb;font-size:13.5px}
+.verdict li{margin:5px 0}
+.verdict li b{color:#fff}
+
+/* ---------- footer ---------- */
+.foot{padding:28px 0 52px;color:var(--dim);font-size:12.5px;border-top:1px solid var(--line);margin-top:8px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.foot code{font-size:11.5px}
+
+@media (max-width:1040px){
+  .hero-stats{grid-template-columns:repeat(2,1fr)}
+  .cards4{grid-template-columns:repeat(2,1fr)}
+  .std-grid{grid-template-columns:1fr}
+  .formula-grid{grid-template-columns:1fr}
+  .formula.md3{grid-column:span 1}
+  .tier,.tier-arrow{grid-template-columns:1fr;gap:10px}
+  .tier-arrow i{grid-column:1}
+}
+@media (max-width:640px){
+  .wrap{padding:0 16px}
+  .hero{padding:40px 0 24px}
+  .cards4{grid-template-columns:1fr}
+  .note-list{grid-template-columns:1fr}
+  .legend{margin-left:0}
+}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap">
+    <div class="brand"><span class="mark">ST</span>smart-training</div>
+    <nav class="nav" id="nav">
+      <a href="#overview" class="active">总览</a>
+      <a href="#structure">主次结构</a>
+      <a href="#flow">主流程图</a>
+      <a href="#branches">分支与出口</a>
+      <a href="#standard">标准基准</a>
+      <a href="#models">模型盘点</a>
+      <a href="#files">文件调用</a>
+    </nav>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="hero">
+    <div class="eyebrow">SMART TRAINING · ACTION ANALYSIS PIPELINE</div>
+    <h1>乒乓球<span class="grad">智能分析</span>功能逻辑流程</h1>
+    <p class="lead">一条训练视频从浏览器上传到拿到技术报告，中间经过 5 个模块、15 个处理节点与 15 个条件分叉。下面按源码逐行还原调用链路，并回答两个关键问题：动作“标不标准”到底拿什么当尺子？项目里有没有训练出来的大模型？</p>
+    <div class="hero-stats">
+      <div class="stat"><b>15</b><span>主链路处理节点</span></div>
+      <div class="stat"><b>15</b><span>分叉 / 出口（异常与条件）</span></div>
+      <div class="stat"><b>16</b><span>核心源码文件与模型资产</span></div>
+      <div class="stat"><b>7 × 13</b><span>动作 × 运动学指标标准</span></div>
+      <div class="stat"><b>3 + 1</b><span>三层评分 + 数据可信度</span></div>
+    </div>
+  </div>
+
+  <!-- ================= 01 总览 ================= -->
+  <section id="overview">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">OVERVIEW</div>
+        <h2>一句话看懂这条链路</h2>
+      </div>
+      <span class="sec-no">01 / 总览</span>
+    </div>
+
+    <div class="callout">
+      <div class="ico">AI</div>
+      <div>
+        <h3>核心结论</h3>
+        <ul>
+          <li><b>主干：</b><code>app.py:upload_analysis()</code> 保存视频后调用 <code>StrokeAnalyzer.analyze()</code>，依次完成 MediaPipe 姿态提取 → 多人主体锁定 → 挥拍切分与 13 项指标 → 动作分类 → 三层评估 → 关键帧与 JSON 落库，最后 302 跳转报告页。</li>
+          <li><b>标准：</b>不是拿某个职业运动员当尺子，而是 <code>reference.py</code> 中<b>按教学规范整理</b>的 13 项区间 + 权重 + 速度剖面骨架 + 空间锚点；实测校准入口 <code>calibrate.py</code> 存在但当前未启用。</li>
+          <li><b>模型：</b>有“训练产物”，但<b>没有深度学习大模型</b>。姿态来自预训练 MediaPipe Pose；唯一自训练的是 21 MB 的 <b>随机森林分类器</b>，训练集由参考区间合成（2800 条），不是真实标注视频。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="cards4">
+      <div class="card" style="--c:var(--cyan)">
+        <span class="k">app.py → analyzer.py</span>
+        <h3><span class="dot"></span>主干链路</h3>
+        <p>上传 → 姿态 → 切窗 → 指标 → 三层评分 → 落库 → 报告页，全部在 HTTP 请求内同步完成。</p>
+      </div>
+      <div class="card" style="--c:var(--orange)">
+        <span class="k">reference.py · RANGES / WEIGHTS</span>
+        <h3><span class="dot"></span>评分标尺</h3>
+        <p>7 个动作各自一套区间与权重，评分、速度基准、轨迹基准三处共用同一份常量。</p>
+      </div>
+      <div class="card" style="--c:var(--violet)">
+        <span class="k">model.py · ActionModel</span>
+        <h3><span class="dot"></span>模型现状</h3>
+        <p>MediaPipe Pose 预训练权重 + 随机森林分类器（合成数据），无模型文件时退回模板距离匹配。</p>
+      </div>
+      <div class="card" style="--c:var(--green)">
+        <span class="k">scoring / baseline / trajectory</span>
+        <h3><span class="dot"></span>三层判定</h3>
+        <p>总分只是第一层；还有腕速剖面吻合度、空间轨迹吻合度，以及数据可信度说明。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 02 主次结构 ================= -->
+  <section id="structure">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">STRUCTURE</div>
+        <h2>主次结构框架：谁在指挥，谁在干活</h2>
+        <p>按“请求热路径 → 离线工具链”分层。越靠上越是主干，越靠下越偏支撑；离线层不参与线上请求。</p>
+      </div>
+      <span class="sec-no">02 / 结构</span>
+    </div>
+
+    <div class="tiers">
+      <div class="tier l0">
+        <div class="tier-label">
+          <div class="lv">L0 · PRIMARY</div>
+          <b>入口 / 接入层</b>
+          <small>HTTP 路由、表单、视图<br>主链路起点与终点</small>
+        </div>
+        <div class="chips">
+          <div class="chip"><code>app.py</code><span>upload_analysis L536 · _save_uploaded_video L425 · _analysis_payload L466 · analysis_detail L638</span></div>
+          <div class="chip"><code>templates/upload_analysis.html</code><span>上传表单：选手名 / 动作 / 分析对象 / 视频</span></div>
+          <div class="chip"><code>templates/analysis_detail.html</code><span>技术报告：雷达图 / 速度曲线 / 轨迹 / 关键帧 / 建议</span></div>
+          <div class="chip"><code>/ai_models · /export/*</code><span>模型状态与重训、Excel 导出等周边入口</span></div>
+        </div>
+      </div>
+      <div class="tier-arrow"><i><b>HTTP 请求转入 · 同步调用（单次请求内跑完全部流程）</b></i></div>
+
+      <div class="tier l1">
+        <div class="tier-label">
+          <div class="lv">L1 · ORCHESTRATOR</div>
+          <b>编排层</b>
+          <small>唯一编排入口<br>决定顺序、两遍分析、失败降级</small>
+        </div>
+        <div class="chips">
+          <div class="chip"><code>action_analysis/analyzer.py</code><span>StrokeAnalyzer L126 · analyze L203 · _fine_pass L152 · data_confidence L60 · _save_keyframes L95 · get_analyzer L342</span></div>
+        </div>
+      </div>
+      <div class="tier-arrow"><i><b>函数调用 · 数据在模块间以 ndarray / dict 传递</b></i></div>
+
+      <div class="tier l2">
+        <div class="tier-label">
+          <div class="lv">L2 · CAPABILITY</div>
+          <b>能力层</b>
+          <small>把“视频”一步步变成<br>指标、判定、分数与建议</small>
+        </div>
+        <div class="chips">
+          <div class="chip"><code>pose.py</code><span>姿态提取：PoseExtractor L36 · extract L112 · _process_image L95</span></div>
+          <div class="chip"><code>subject.py</code><span>多人锁定：select L41 · _kmeans_1d L20</span></div>
+          <div class="chip"><code>features.py</code><span>切窗 + 13 指标：build_series L202 · detect_swings L308 · _phase_bounds L378 · aggregate L440 · extract L556</span></div>
+          <div class="chip"><code>model.py</code><span>动作分类：ActionModel L157 · predict L173 · nearest_template L134</span></div>
+          <div class="chip"><code>scoring.py</code><span>指标层：build_report L145 · score_metrics L25 · build_feedback L81</span></div>
+          <div class="chip"><code>baseline.py</code><span>节奏层：compare L313 · template_curve L91 · _build_deviations L161</span></div>
+          <div class="chip"><code>trajectory.py</code><span>空间层：compare L412 · reference_track L151 · ANCHORS L43</span></div>
+        </div>
+      </div>
+      <div class="tier-arrow"><i><b>import 依赖 · 读取标准常量与模型资产</b></i></div>
+
+      <div class="tier l3">
+        <div class="tier-label">
+          <div class="lv">L3 · FOUNDATION</div>
+          <b>支撑层</b>
+          <small>标准、数学工具、数据模型<br>与磁盘上的模型资产</small>
+        </div>
+        <div class="chips">
+          <div class="chip"><code>reference.py</code><span>标准常量：RANGES L23 · WEIGHTS L132 · 文案 L185/L242/L286 · standard_info L367 · apply_profile L378</span></div>
+          <div class="chip"><code>geometry.py</code><span>数学工具：robust_scale L94 · smooth L41 · derivative L82 · angle L6</span></div>
+          <div class="chip"><code>models.py · extensions.py</code><span>ORM：Player L6 · ActionAnalysis L16（单打选手 / 动作分析结果）</span></div>
+          <div class="chip"><code>ml_models/</code><span>action_classifier.pkl · feature_scaler.pkl · action_model_meta.json</span></div>
+          <div class="chip"><code>models/pose_landmarker_full.task</code><span>9.4 MB MediaPipe 资产；当前代码未引用（备用）</span></div>
+        </div>
+      </div>
+      <div class="tier-arrow"><i><b>另起 CLI 运行，不在线上请求链路中</b></i></div>
+
+      <div class="tier l4">
+        <div class="tier-label">
+          <div class="lv">L4 · OFFLINE</div>
+          <b>离线工具链</b>
+          <small>真实数据训练 / 标尺校准<br>数据接入与自检</small>
+        </div>
+        <div class="chips">
+          <div class="chip"><code>train.py</code><span>用 dataset/&lt;动作&gt;/*.mp4 重训分类器</span></div>
+          <div class="chip"><code>calibrate.py</code><span>参考视频实测 → ml_models/reference_profile.json</span></div>
+          <div class="chip"><code>ingest.py · external.py · figshare.py</code><span>视频批量提特征 / 公开数据集接入</span></div>
+          <div class="chip"><code>selftest.py</code><span>引擎自检</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 03 主流程图 ================= -->
+  <section id="flow">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">MAIN FLOW</div>
+        <h2>视频从上传到结果返回的完整流程图</h2>
+        <p>中间主干是正常路径，右侧是条件分叉与异常出口（带编号 B1–B15）。悬停可高亮节点，点击节点可跳到对应的详细说明。</p>
+      </div>
+      <span class="sec-no">03 / 流程</span>
+    </div>
+
+    <div class="flow-toolbar">
+      <button class="btn on" id="btnAll" type="button">全部链路</button>
+      <button class="btn" id="btnMain" type="button">仅主干（隐藏分叉）</button>
+      <span class="tool-hint">点击分支框可跳到下方「分支与出口」明细</span>
+      <div class="legend">
+        <span><i style="background:#22d3ee"></i>主干</span>
+        <span><i style="background:#f87171"></i>异常出口</span>
+        <span><i style="background:#fbbf24"></i>条件 / 质量分支</span>
+        <span><i style="background:#a78bfa"></i>模型分支</span>
+        <span><i style="background:#7fb4ff"></i>提示 / 说明</span>
+        <span><i style="background:#34d399"></i>成功出口</span>
+      </div>
+    </div>
+
+    <div class="flow-card" id="flowCard">
+      <svg id="flowSvg" viewBox="0 0 1280 1998" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="智能分析主流程图">
+<defs>
+<marker id="ac" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#22d3ee"/></marker>
+<marker id="ar" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#f87171"/></marker>
+<marker id="ao" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#fbbf24"/></marker>
+<marker id="ab" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#7fb4ff"/></marker>
+<marker id="av" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#a78bfa"/></marker>
+<marker id="ag" viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 Z" fill="#34d399"/></marker>
+<linearGradient id="nodeGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#12233d"/><stop offset="1" stop-color="#0b1527"/></linearGradient>
+<linearGradient id="heroNode" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#173253"/><stop offset="1" stop-color="#0d1c33"/></linearGradient>
+</defs>
+<rect x="0" y="0" width="1280" height="1998" fill="none"/>
+<text x="64" y="30" fill="#657a97" font-size="11.5" font-family="ui-monospace,Menlo,Consolas,monospace">REQUEST PIPELINE · POST /action_analysis/upload  →  302 /analysis/&lt;id&gt;   （共 15 个处理节点 · 15 个分叉与出口）</text>
+<line class="edge" x1="309" y1="132" x2="309" y2="175" marker-end="url(#ac)"/>
+<line class="edge" x1="309" y1="256" x2="309" y2="299" marker-end="url(#ac)"/>
+<line class="edge" x1="309" y1="380" x2="309" y2="423" marker-end="url(#ac)"/>
+<line class="edge" x1="309" y1="504" x2="309" y2="547" marker-end="url(#ac)"/>
+<line class="edge" x1="309" y1="628" x2="309" y2="671" marker-end="url(#ac)"/>
+<line class="edge" x1="309" y1="752" x2="309" y2="795" marker-end="url(#ac)"/>
+<line class="edge" x1="309" y1="876" x2="309" y2="919" marker-end="url(#ac)"/>
+<line class="edge" x1="309" y1="1000" x2="309" y2="1043" marker-end="url(#ac)"/>
+<line class="edge" x1="309" y1="1124" x2="309" y2="1167" marker-end="url(#ac)"/>
+<line class="edge" x1="309" y1="1248" x2="309" y2="1291" marker-end="url(#ac)"/>
+<line class="edge" x1="309" y1="1470" x2="309" y2="1513" marker-end="url(#ac)"/>
+<line class="edge" x1="309" y1="1594" x2="309" y2="1637" marker-end="url(#ac)"/>
+<line class="edge" x1="309" y1="1718" x2="309" y2="1761" marker-end="url(#ac)"/>
+<line class="edge" x1="309" y1="1842" x2="309" y2="1885" marker-end="url(#ac)"/>
+<path d="M 554 93 H 578 V 88 H 609" fill="none" stroke="#f87171" stroke-opacity=".72" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ar)"/>
+<g class="branch" data-jump="#branches">
+<rect class="bcard" x="612" y="54" width="622" height="68" rx="10" fill="rgba(248,113,113,.08)" stroke="rgba(248,113,113,.45)"/>
+<rect x="612" y="62" width="4" height="52" rx="2" fill="#f87171"/>
+<text x="630" y="75" class="brtitle"><tspan class="brbadge" fill="#f87171">B1</tspan><tspan fill="#ffd0d0"> · 参数校验失败</tspan></text>
+<text x="630" y="95" class="brtext">缺选手名或未选文件 → flash 警告 + 302 回上传页</text>
+<text x="630" y="114" class="brtext">非法 action_type 自动置空（转为自动识别）</text>
+</g>
+<path d="M 554 217 H 578 V 208 H 609" fill="none" stroke="#f87171" stroke-opacity=".72" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ar)"/>
+<g class="branch" data-jump="#branches">
+<rect class="bcard" x="612" y="174" width="622" height="68" rx="10" fill="rgba(248,113,113,.08)" stroke="rgba(248,113,113,.45)"/>
+<rect x="612" y="182" width="4" height="52" rx="2" fill="#f87171"/>
+<text x="630" y="195" class="brtitle"><tspan class="brbadge" fill="#f87171">B2</tspan><tspan fill="#ffd0d0"> · 视频格式非法</tspan></text>
+<text x="630" y="215" class="brtext">扩展名不在 .mp4 / .avi / .mov / .mkv</text>
+<text x="630" y="234" class="brtext">抛 ValueError → flash 错误 → 302 回上传页</text>
+</g>
+<path d="M 554 341 H 578 V 322 H 609" fill="none" stroke="#7fb4ff" stroke-opacity=".72" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ab)"/>
+<g class="branch" data-jump="#branches">
+<rect class="bcard" x="612" y="298" width="622" height="49" rx="10" fill="rgba(127,180,255,.07)" stroke="rgba(127,180,255,.40)"/>
+<rect x="612" y="306" width="4" height="33" rx="2" fill="#7fb4ff"/>
+<text x="630" y="319" class="brtitle"><tspan class="brbadge" fill="#7fb4ff">B3</tspan><tspan fill="#d6e8ff"> · 首次调用才初始化</tspan></text>
+<text x="630" y="339" class="brtext">PoseExtractor(model_complexity=1) 懒加载一次，后续请求复用</text>
+</g>
+<path d="M 554 465 H 578 V 456 H 609" fill="none" stroke="#f87171" stroke-opacity=".72" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ar)"/>
+<g class="branch" data-jump="#branches">
+<rect class="bcard" x="612" y="422" width="622" height="68" rx="10" fill="rgba(248,113,113,.08)" stroke="rgba(248,113,113,.45)"/>
+<rect x="612" y="430" width="4" height="52" rx="2" fill="#f87171"/>
+<text x="630" y="443" class="brtitle"><tspan class="brbadge" fill="#f87171">B4</tspan><tspan fill="#ffd0d0"> · 姿态提取失败</tspan></text>
+<text x="630" y="463" class="brtext">视频打不开 / 无可读帧 / MediaPipe 异常</text>
+<text x="630" y="482" class="brtext">返回 {ok:false, reason:'姿态提取失败…'} → app 层 flash 警告</text>
+</g>
+<path d="M 554 589 H 578 V 580 H 609" fill="none" stroke="#fbbf24" stroke-opacity=".72" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ao)"/>
+<g class="branch" data-jump="#branches">
+<rect class="bcard" x="612" y="546" width="622" height="68" rx="10" fill="rgba(251,191,36,.07)" stroke="rgba(251,191,36,.42)"/>
+<rect x="612" y="554" width="4" height="52" rx="2" fill="#fbbf24"/>
+<text x="630" y="567" class="brtitle"><tspan class="brbadge" fill="#fbbf24">B5</tspan><tspan fill="#ffeab0"> · 画面里出现多人</tspan></text>
+<text x="630" y="587" class="brtext">锁定 left / right 或 unstable；coverage&lt;0.85 时提示可指定分析对象</text>
+<text x="630" y="606" class="brtext">精扫阶段传入 hint_center，按上一遍的位置认同一人</text>
+</g>
+<path d="M 554 713 H 578 V 704 H 609" fill="none" stroke="#f87171" stroke-opacity=".72" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ar)"/>
+<g class="branch" data-jump="#branches">
+<rect class="bcard" x="612" y="670" width="622" height="68" rx="10" fill="rgba(248,113,113,.08)" stroke="rgba(248,113,113,.45)"/>
+<rect x="612" y="678" width="4" height="52" rx="2" fill="#f87171"/>
+<text x="630" y="691" class="brtitle"><tspan class="brbadge" fill="#f87171">B6</tspan><tspan fill="#ffd0d0"> · 未检测到明显挥拍</tspan></text>
+<text x="630" y="711" class="brtext">detect_swings() 无候选峰 → {ok:false, reason:'未检测到明显的挥拍动作…'}</text>
+<text x="630" y="730" class="brtext">app.py:574-576 flash 拍摄建议 → 重定向上传页，不写库</text>
+</g>
+<path d="M 554 837 H 578 V 828 H 609" fill="none" stroke="#fbbf24" stroke-opacity=".72" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ao)"/>
+<g class="branch" data-jump="#branches">
+<rect class="bcard" x="612" y="794" width="622" height="68" rx="10" fill="rgba(251,191,36,.07)" stroke="rgba(251,191,36,.42)"/>
+<rect x="612" y="802" width="4" height="52" rx="2" fill="#fbbf24"/>
+<text x="630" y="815" class="brtitle"><tspan class="brbadge" fill="#fbbf24">B7</tspan><tspan fill="#ffeab0"> · 质量门不过（仍继续）</tspan></text>
+<text x="630" y="835" class="brtext">窗口不在 0.18–1.10s / 有效率&lt;0.45 / 显著度&lt;1.6 / 稳定性&gt;1.45</text>
+<text x="630" y="854" class="brtext">保留 best 继续跑；精扫尝试修正，轨迹层最终置 match=None、不给偏差</text>
+</g>
+<path d="M 554 961 H 578 V 952 H 609" fill="none" stroke="#7fb4ff" stroke-opacity=".72" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ab)"/>
+<g class="branch" data-jump="#branches">
+<rect class="bcard" x="612" y="918" width="622" height="68" rx="10" fill="rgba(127,180,255,.07)" stroke="rgba(127,180,255,.40)"/>
+<rect x="612" y="926" width="4" height="52" rx="2" fill="#7fb4ff"/>
+<text x="630" y="939" class="brtitle"><tspan class="brbadge" fill="#7fb4ff">B8</tspan><tspan fill="#d6e8ff"> · 跳过 / 失败 → 保留粗扫</tspan></text>
+<text x="630" y="959" class="brtext">stride=1、无击球点提示、精扫抛错、精扫质量反而更差</text>
+<text x="630" y="978" class="brtext">四种情况都回退粗扫结果，two_pass=false，报告不失败</text>
+</g>
+<path d="M 554 1085 H 578 V 1076 H 609" fill="none" stroke="#a78bfa" stroke-opacity=".72" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#av)"/>
+<g class="branch" data-jump="#models">
+<rect class="bcard" x="612" y="1042" width="622" height="68" rx="10" fill="rgba(167,139,250,.09)" stroke="rgba(167,139,250,.45)"/>
+<rect x="612" y="1050" width="4" height="52" rx="2" fill="#a78bfa"/>
+<text x="630" y="1063" class="brtitle"><tspan class="brbadge" fill="#a78bfa">B9</tspan><tspan fill="#e4dbff"> · 模型可用 → RandomForest</tspan></text>
+<text x="630" y="1083" class="brtext">action_classifier.pkl 加载成功：StandardScaler → 320 棵决策树</text>
+<text x="630" y="1102" class="brtext">输出 label / confidence / proba，source = 'ml'</text>
+</g>
+<path d="M 554 1085 H 578 V 1154 H 609" fill="none" stroke="#a78bfa" stroke-opacity=".72" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#av)"/>
+<g class="branch" data-jump="#branches">
+<rect class="bcard" x="612" y="1120" width="622" height="68" rx="10" fill="rgba(167,139,250,.09)" stroke="rgba(167,139,250,.45)"/>
+<rect x="612" y="1128" width="4" height="52" rx="2" fill="#a78bfa"/>
+<text x="630" y="1141" class="brtitle"><tspan class="brbadge" fill="#a78bfa">B10</tspan><tspan fill="#e4dbff"> · 模型缺失 / 损坏 → 模板兜底</tspan></text>
+<text x="630" y="1161" class="brtext">nearest_template()：按各动作参考区间归一化距离打分</text>
+<text x="630" y="1180" class="brtext">回退标签写为 source = 'template'，流程不中断</text>
+</g>
+<path d="M 554 1209 H 578 V 1232 H 609" fill="none" stroke="#7fb4ff" stroke-opacity=".72" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ab)"/>
+<g class="branch" data-jump="#branches">
+<rect class="bcard" x="612" y="1198" width="622" height="68" rx="10" fill="rgba(127,180,255,.07)" stroke="rgba(127,180,255,.40)"/>
+<rect x="612" y="1206" width="4" height="52" rx="2" fill="#7fb4ff"/>
+<text x="630" y="1219" class="brtitle"><tspan class="brbadge" fill="#7fb4ff">B11</tspan><tspan fill="#d6e8ff"> · 手动选择 vs 自动识别</tspan></text>
+<text x="630" y="1239" class="brtext">手动选：评分走该动作规则，分类器仅作交叉参考</text>
+<text x="630" y="1258" class="brtext">未选：整条链路依赖自动判定，可信度权重 0.55 给模型置信度</text>
+</g>
+<path d="M 554 1382 H 578 V 1324 H 609" fill="none" stroke="#fbbf24" stroke-opacity=".72" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ao)"/>
+<g class="branch" data-jump="#branches">
+<rect class="bcard" x="612" y="1290" width="622" height="68" rx="10" fill="rgba(251,191,36,.07)" stroke="rgba(251,191,36,.42)"/>
+<rect x="612" y="1298" width="4" height="52" rx="2" fill="#fbbf24"/>
+<text x="630" y="1311" class="brtitle"><tspan class="brbadge" fill="#fbbf24">B12</tspan><tspan fill="#ffeab0"> · 某一路异常 → 降级不失败</tspan></text>
+<text x="630" y="1331" class="brtext">baseline / trajectory 抛错 → 写入 curve_error / trajectory_error</text>
+<text x="630" y="1350" class="brtext">该层缺失，其余结果照常返回；指标层是主分，必定产出</text>
+</g>
+<path d="M 554 1555 H 578 V 1546 H 609" fill="none" stroke="#7fb4ff" stroke-opacity=".72" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ab)"/>
+<g class="branch" data-jump="#branches">
+<rect class="bcard" x="612" y="1512" width="622" height="68" rx="10" fill="rgba(127,180,255,.07)" stroke="rgba(127,180,255,.40)"/>
+<rect x="612" y="1520" width="4" height="52" rx="2" fill="#7fb4ff"/>
+<text x="630" y="1533" class="brtitle"><tspan class="brbadge" fill="#7fb4ff">B13</tspan><tspan fill="#d6e8ff"> · 可信度两种算法</tspan></text>
+<text x="630" y="1553" class="brtext">手动选动作：0.82×检出率 + 0.18×一致度（一致度夹 0.35–0.85）</text>
+<text x="630" y="1572" class="brtext">自动识别：0.45×检出率 + 0.55×模型置信度 → 最终 0.05–0.99</text>
+</g>
+<path d="M 554 1803 H 578 V 1794 H 609" fill="none" stroke="#f87171" stroke-opacity=".72" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ar)"/>
+<g class="branch" data-jump="#branches">
+<rect class="bcard" x="612" y="1760" width="622" height="68" rx="10" fill="rgba(248,113,113,.08)" stroke="rgba(248,113,113,.45)"/>
+<rect x="612" y="1768" width="4" height="52" rx="2" fill="#f87171"/>
+<text x="630" y="1781" class="brtitle"><tspan class="brbadge" fill="#f87171">B14</tspan><tspan fill="#ffd0d0"> · 数据库写入异常</tspan></text>
+<text x="630" y="1801" class="brtext">db.session.rollback() + flash '保存分析结果失败'</text>
+<text x="630" y="1820" class="brtext">重定向上传页；已落盘视频与关键帧保留</text>
+</g>
+<path d="M 554 1803 H 578 V 1862 H 609" fill="none" stroke="#34d399" stroke-opacity=".72" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ag)"/>
+<g class="branch" data-jump="#branches">
+<rect class="bcard" x="612" y="1838" width="622" height="49" rx="10" fill="rgba(52,211,153,.08)" stroke="rgba(52,211,153,.45)"/>
+<rect x="612" y="1846" width="4" height="33" rx="2" fill="#34d399"/>
+<text x="630" y="1859" class="brtitle"><tspan class="brbadge" fill="#34d399">B15</tspan><tspan fill="#ccfbe8"> · 成功出口</tspan></text>
+<text x="630" y="1879" class="brtext">写入 单打选手 / 动作分析结果 两张表，302 跳转报告页</text>
+</g>
+<g class="node" data-jump="#flow">
+<rect class="fnode" x="64" y="54" width="490" height="78" rx="12" fill="url(#nodeGrad)"/>
+<circle cx="94" cy="84" r="13" fill="#22d3ee"/>
+<text class="nnum" x="94" y="88">01</text>
+<text class="ntitle" x="118" y="89">浏览器提交上传表单</text>
+<text class="ncode" x="118" y="109">templates/upload_analysis.html → POST /action_analysis/upload</text>
+<text class="ncode" x="118" y="125">字段：player_name / action_type / target_roi / video</text>
+</g>
+<g class="node" data-jump="#files">
+<rect class="fnode" x="64" y="178" width="490" height="78" rx="12" fill="url(#nodeGrad)"/>
+<circle cx="94" cy="208" r="13" fill="#22d3ee"/>
+<text class="nnum" x="94" y="212">02</text>
+<text class="ntitle" x="118" y="213">保存上传视频</text>
+<text class="ncode" x="118" y="233">app.py:536 upload_analysis() → _save_uploaded_video() L425</text>
+<text class="ncode" x="118" y="249">落盘 uploads/videos/&lt;YYYYMMDD&gt;/&lt;uuid&gt;.&lt;ext&gt; · 上限 1GB</text>
+</g>
+<g class="node" data-jump="#structure">
+<rect class="fnode" x="64" y="302" width="490" height="78" rx="12" fill="url(#nodeGrad)"/>
+<circle cx="94" cy="332" r="13" fill="#22d3ee"/>
+<text class="nnum" x="94" y="336">03</text>
+<text class="ntitle" x="118" y="337">获取分析器单例</text>
+<text class="ncode" x="118" y="357">app.py:419 _action_analyzer() → analyzer.py:342 get_analyzer()</text>
+<text class="ncode" x="118" y="373">进程内复用：ActionModel 随单例创建，PoseExtractor 懒加载</text>
+</g>
+<g class="node" data-jump="#files">
+<rect class="fnode" x="64" y="426" width="490" height="78" rx="12" fill="url(#nodeGrad)"/>
+<circle cx="94" cy="456" r="13" fill="#22d3ee"/>
+<text class="nnum" x="94" y="460">04</text>
+<text class="ntitle" x="118" y="461">粗扫：逐帧姿态提取</text>
+<text class="ncode" x="118" y="481">analyzer.py:213 → pose.py:112 extract(stride=2, max_frames=480)</text>
+<text class="ncode" x="118" y="497">ROI 裁剪 → 缩放 640 → MediaPipe → [T,33,4] + valid 掩码</text>
+</g>
+<g class="node" data-jump="#branches">
+<rect class="fnode" x="64" y="550" width="490" height="78" rx="12" fill="url(#nodeGrad)"/>
+<circle cx="94" cy="580" r="13" fill="#22d3ee"/>
+<text class="nnum" x="94" y="584">05</text>
+<text class="ntitle" x="118" y="585">多人主体锁定</text>
+<text class="ncode" x="118" y="605">analyzer.py:221 → subject.py:41 select()</text>
+<text class="ncode" x="118" y="621">肩中点 x 一维 KMeans（距离阈值 0.16）→ 保留同一人的 mask</text>
+</g>
+<g class="node" data-jump="#branches">
+<rect class="fnode" x="64" y="674" width="490" height="78" rx="12" fill="url(#nodeGrad)"/>
+<circle cx="94" cy="704" r="13" fill="#22d3ee"/>
+<text class="nnum" x="94" y="708">06</text>
+<text class="ntitle" x="118" y="709">特征工程：时序 + 找挥拍</text>
+<text class="ncode" x="118" y="729">analyzer.py:224 → features.py:556 extract()</text>
+<text class="ncode" x="118" y="745">build_series() L202 → detect_swings() L308：thr=max(μ+0.55σ, 0.40·peak)</text>
+</g>
+<g class="node" data-jump="#standard">
+<rect class="fnode" x="64" y="798" width="490" height="78" rx="12" fill="url(#nodeGrad)"/>
+<circle cx="94" cy="828" r="13" fill="#22d3ee"/>
+<text class="nnum" x="94" y="832">07</text>
+<text class="ntitle" x="118" y="833">相位切窗 + 13 项指标 + 质量门</text>
+<text class="ncode" x="118" y="853">features.py:378 _phase_bounds() 速度谷底定 引拍/击球/随挥</text>
+<text class="ncode" x="118" y="869">aggregate() L440 → 13 指标 + quality；_passes_quality() L548</text>
+</g>
+<g class="node" data-jump="#branches">
+<rect class="fnode" x="64" y="922" width="490" height="78" rx="12" fill="url(#nodeGrad)"/>
+<circle cx="94" cy="952" r="13" fill="#22d3ee"/>
+<text class="nnum" x="94" y="956">08</text>
+<text class="ntitle" x="118" y="957">两遍精扫（可选）</text>
+<text class="ncode" x="118" y="977">analyzer.py:236 → _fine_pass() L152：击球点 ±1.0s 以 stride=1 重取</text>
+<text class="ncode" x="118" y="993">按 hint_center 认人 → features.extract(contact_hint=击球时刻)</text>
+</g>
+<g class="node" data-jump="#models">
+<rect class="fnode" x="64" y="1046" width="490" height="78" rx="12" fill="url(#nodeGrad)"/>
+<circle cx="94" cy="1076" r="13" fill="#22d3ee"/>
+<text class="nnum" x="94" y="1080">09</text>
+<text class="ntitle" x="118" y="1081">动作判定（模型推理）</text>
+<text class="ncode" x="118" y="1101">model.py:173 ActionModel.predict(metrics)</text>
+<text class="ncode" x="118" y="1117">13 维指标向量 → 7 类动作概率 proba</text>
+</g>
+<g class="node" data-jump="#branches">
+<rect class="fnode" x="64" y="1170" width="490" height="78" rx="12" fill="url(#nodeGrad)"/>
+<circle cx="94" cy="1200" r="13" fill="#22d3ee"/>
+<text class="nnum" x="94" y="1204">10</text>
+<text class="ntitle" x="118" y="1205">确定评分动作 label</text>
+<text class="ncode" x="118" y="1225">analyzer.py:246 label = 用户所选 action_type or pred['label']</text>
+<text class="ncode" x="118" y="1241">action.auto_detected = (action_type is None)</text>
+</g>
+<g class="node" data-jump="#standard">
+<rect class="fnode" x="64" y="1294" width="490" height="176" rx="12" fill="url(#nodeGrad)"/>
+<circle cx="94" cy="1324" r="13" fill="#22d3ee"/>
+<text class="nnum" x="94" y="1328">11</text>
+<text class="ntitle" x="118" y="1329">三层评估（各自独立 try/except）</text>
+<rect class="subbox" x="78" y="1342" width="148" height="112" rx="10" fill="rgba(9,16,29,.82)" stroke="#22d3ee" stroke-opacity=".55"/>
+<rect x="88" y="1342" width="128" height="2.5" rx="1" fill="#22d3ee" opacity=".85"/>
+<text class="subname" x="88" y="1363" fill="#22d3ee">① 指标层</text>
+<text class="subfile" x="88" y="1379" fill="#a5eeff">scoring.py:145</text>
+<text class="subfile" x="88" y="1393" fill="#7d93b1">build_report()</text>
+<text class="subdesc" x="88" y="1411">13 项逐项 robust_scale</text>
+<text class="subdesc" x="88" y="1425">加权 + 短板折算总分</text>
+<text class="subdesc" x="88" y="1439">评级 / 雷达 / 问题 / 建议</text>
+<rect class="subbox" x="235" y="1342" width="148" height="112" rx="10" fill="rgba(9,16,29,.82)" stroke="#ff9a4d" stroke-opacity=".55"/>
+<rect x="245" y="1342" width="128" height="2.5" rx="1" fill="#ff9a4d" opacity=".85"/>
+<text class="subname" x="245" y="1363" fill="#ff9a4d">② 节奏层</text>
+<text class="subfile" x="245" y="1379" fill="#a5eeff">baseline.py:313</text>
+<text class="subfile" x="245" y="1393" fill="#7d93b1">compare()</text>
+<text class="subdesc" x="245" y="1411">基准腕速剖面 41 点</text>
+<text class="subdesc" x="245" y="1425">吻合度 e^(-2.4·RMSE)</text>
+<text class="subdesc" x="245" y="1439">偏差落到阶段与秒</text>
+<rect class="subbox" x="392" y="1342" width="148" height="112" rx="10" fill="rgba(9,16,29,.82)" stroke="#a78bfa" stroke-opacity=".55"/>
+<rect x="402" y="1342" width="128" height="2.5" rx="1" fill="#a78bfa" opacity=".85"/>
+<text class="subname" x="402" y="1363" fill="#a78bfa">③ 空间层</text>
+<text class="subfile" x="402" y="1379" fill="#a5eeff">trajectory.py:412</text>
+<text class="subfile" x="402" y="1393" fill="#7d93b1">compare()</text>
+<text class="subdesc" x="402" y="1411">身体坐标系轨迹 41 点</text>
+<text class="subdesc" x="402" y="1425">吻合度 e^(-2.3·RMS)</text>
+<text class="subdesc" x="402" y="1439">仅可观测轴参与</text>
+</g>
+<g class="node" data-jump="#standard">
+<rect class="fnode" x="64" y="1516" width="490" height="78" rx="12" fill="url(#nodeGrad)"/>
+<circle cx="94" cy="1546" r="13" fill="#22d3ee"/>
+<text class="nnum" x="94" y="1550">12</text>
+<text class="ntitle" x="118" y="1551">数据可信度 + 关键帧落盘</text>
+<text class="ncode" x="118" y="1571">analyzer.py:266 data_confidence() L60 · 检出率 × 分类器一致度</text>
+<text class="ncode" x="118" y="1587">_save_keyframes() L95 → analysis_charts/&lt;asset_id&gt;/…jpg</text>
+</g>
+<g class="node" data-jump="#files">
+<rect class="fnode" x="64" y="1640" width="490" height="78" rx="12" fill="url(#nodeGrad)"/>
+<circle cx="94" cy="1670" r="13" fill="#22d3ee"/>
+<text class="nnum" x="94" y="1674">13</text>
+<text class="ntitle" x="118" y="1675">组装结果 JSON</text>
+<text class="ncode" x="118" y="1695">analyzer.py:288-339 to_python(result)</text>
+<text class="ncode" x="118" y="1711">字段：score · rating · per_metric · curve · trajectory · phases · keyframes</text>
+</g>
+<g class="node" data-jump="#files">
+<rect class="fnode" x="64" y="1764" width="490" height="78" rx="12" fill="url(#nodeGrad)"/>
+<circle cx="94" cy="1794" r="13" fill="#22d3ee"/>
+<text class="nnum" x="94" y="1798">14</text>
+<text class="ntitle" x="118" y="1799">结果落库</text>
+<text class="ncode" x="118" y="1819">app.py:583-604 查/建 Player → 写 ActionAnalysis(分析结果=JSON)</text>
+<text class="ncode" x="118" y="1835">commit 后 302 redirect /analysis/&lt;分析ID&gt;</text>
+</g>
+<g class="node" data-jump="#files">
+<rect class="fnode" x="64" y="1888" width="490" height="78" rx="12" fill="url(#nodeGrad)"/>
+<circle cx="94" cy="1918" r="13" fill="#22d3ee"/>
+<text class="nnum" x="94" y="1922">15</text>
+<text class="ntitle" x="118" y="1923">报告页渲染返回</text>
+<text class="ncode" x="118" y="1943">app.py:638 analysis_detail() → _analysis_payload() L466</text>
+<text class="ncode" x="118" y="1959">templates/analysis_detail.html：雷达 / 曲线 / 轨迹 / 关键帧 / 建议</text>
+</g>
+</svg>
+    </div>
+
+    <div class="flow-note">
+      <span><code>HTTP</code> POST /action_analysis/upload → 302 /analysis/&lt;id&gt;</span>
+      <span><code>分析参数</code> stride=2 · max_frames=480 · 精扫 stride=1 ±1.0s</span>
+      <span><code>耗时</code> 全部同步，无队列 / 无异步任务</span>
+    </div>
+  </section>
+
+  <!-- ================= 04 分支与出口 ================= -->
+  <section id="branches">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">BRANCHES</div>
+        <h2>15 个分叉与出口：触发条件、处理方式、落点</h2>
+        <p>系统对失败是“降级 + 提示”而不是整份报告崩溃；只有拿不到有效挥拍、格式非法等硬失败才会中断。</p>
+      </div>
+      <span class="sec-no">04 / 分支</span>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th style="width:74px">编号</th><th style="width:104px">类型</th><th style="width:230px">触发条件</th><th>处理与最终结果</th><th style="width:220px">代码位置</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="mono">B1</td><td><span class="sev err">异常出口</span></td>
+            <td>未填选手名 / 未选视频 / 动作类型不在 7 类内</td>
+            <td>非法动作类型先置空（转为自动识别）；缺关键字段则 flash 警告并 302 回上传页，不进入分析。</td>
+            <td><span class="mono">app.py:544-553</span></td>
+          </tr>
+          <tr>
+            <td class="mono">B2</td><td><span class="sev err">异常出口</span></td>
+            <td>视频扩展名不在 <code>.mp4/.avi/.mov/.mkv</code></td>
+            <td><code>_save_uploaded_video()</code> 抛 <code>ValueError</code>，flash 错误并重定向上传页。</td>
+            <td><span class="mono">app.py:427-429 · 557-559</span></td>
+          </tr>
+          <tr>
+            <td class="mono">B3</td><td><span class="sev info">提示</span></td>
+            <td>首次调用分析器</td>
+            <td>懒加载 <code>PoseExtractor(model_complexity=1)</code>；已有单例则直接复用，避免重复加载模型。</td>
+            <td><span class="mono">analyzer.py:129-142</span></td>
+          </tr>
+          <tr>
+            <td class="mono">B4</td><td><span class="sev err">异常出口</span></td>
+            <td>视频打不开 / 无可读帧 / MediaPipe 抛错</td>
+            <td>返回 <code>{ok:false, reason:"姿态提取失败…"}</code>，app 层 flash 警告并重定向上传页。</td>
+            <td><span class="mono">analyzer.py:212-218 · pose.py:124/180</span></td>
+          </tr>
+          <tr>
+            <td class="mono">B5</td><td><span class="sev warn">条件分支</span></td>
+            <td>画面出现两个人（肩中点横向位置双簇）</td>
+            <td>一维 KMeans 锁同一人：<code>left/right</code> 或 <code>unstable</code>；当 <code>coverage&lt;0.85</code> 时提示“可指定左侧/右侧”。</td>
+            <td><span class="mono">subject.py:41-107 · app.py:579-581</span></td>
+          </tr>
+          <tr>
+            <td class="mono">B6</td><td><span class="sev err">异常出口</span></td>
+            <td>腕速曲线没有明显峰值（<code>detect_swings()</code> 返回空）</td>
+            <td>返回 <code>{ok:false, reason:"未检测到明显的挥拍动作…"}</code>，flash 提示拍摄要求，不写库。</td>
+            <td><span class="mono">features.py:575-585 · app.py:574-576</span></td>
+          </tr>
+          <tr>
+            <td class="mono">B7</td><td><span class="sev warn">条件分支</span></td>
+            <td>窗口质量门不过：尺度稳定性 &gt;1.45 / 速度显著度 &lt;1.6 / 有效率 &lt;0.45 / 窗口不在 0.18–1.10s</td>
+            <td>仍用当前 best 继续（<code>quality_ok=false</code>），由 ⑧ 精扫尝试修正；最终轨迹层不给分、不报锚点偏差，只留提示。</td>
+            <td><span class="mono">features.py:548-553 · analyzer.py:311 · trajectory.py:471-495</span></td>
+          </tr>
+          <tr>
+            <td class="mono">B8</td><td><span class="sev info">提示</span></td>
+            <td>stride=1 / 拿不到击球点提示 / 精扫报错 / 精扫质量反而更差</td>
+            <td>放弃第二遍，<b>保留粗扫结果</b>（宁可粗一点，也不能让报告失败）；<code>two_pass=false</code>。</td>
+            <td><span class="mono">analyzer.py:162-163 · 188-198</span></td>
+          </tr>
+          <tr>
+            <td class="mono">B9</td><td><span class="sev model">模型分支</span></td>
+            <td><code>action_classifier.pkl</code> 加载成功</td>
+            <td><code>StandardScaler → RandomForest(320 树)</code>，输出 7 类概率，<code>source="ml"</code>。</td>
+            <td><span class="mono">model.py:162/183-195</span></td>
+          </tr>
+          <tr>
+            <td class="mono">B10</td><td><span class="sev model">模型分支</span></td>
+            <td>模型文件缺失 / 损坏 / 推理异常</td>
+            <td>退回 <code>nearest_template()</code>：按各动作参考区间的归一化距离打分，<code>source="template"</code>。</td>
+            <td><span class="mono">model.py:175-182/196-204</span></td>
+          </tr>
+          <tr>
+            <td class="mono">B11</td><td><span class="sev info">提示</span></td>
+            <td>用户手动选了动作 vs 留空自动识别</td>
+            <td>有手动选择：评分/建议走规则比对，分类器只作交叉参考；未选择：整条链路依赖自动判定。</td>
+            <td><span class="mono">analyzer.py:60-92 · 246</span></td>
+          </tr>
+          <tr>
+            <td class="mono">B12</td><td><span class="sev warn">条件分支</span></td>
+            <td>速度剖面 / 轨迹对比任一路抛异常</td>
+            <td>各自 <code>try/except</code> 包裹，写入 <code>curve_error</code> / <code>trajectory_error</code>，该层缺失但整份报告照常返回。</td>
+            <td><span class="mono">analyzer.py:249-263</span></td>
+          </tr>
+          <tr>
+            <td class="mono">B13</td><td><span class="sev info">提示</span></td>
+            <td>计算数据可信度时的两种情形</td>
+            <td>手动选动作：<code>0.82×检出率 + 0.18×一致度</code>；自动识别：<code>0.45×检出率 + 0.55×模型置信度</code>，夹在 0.05–0.99。</td>
+            <td><span class="mono">analyzer.py:60-92 · 266</span></td>
+          </tr>
+          <tr>
+            <td class="mono">B14</td><td><span class="sev err">异常出口</span></td>
+            <td>写入 SQLite 失败（选手或分析记录）</td>
+            <td><code>db.session.rollback()</code> + flash“保存分析结果失败”，重定向上传页；已落盘视频与关键帧保留。</td>
+            <td><span class="mono">app.py:583-609</span></td>
+          </tr>
+          <tr>
+            <td class="mono">B15</td><td><span class="sev ok">成功出口</span></td>
+            <td>全流程成功</td>
+            <td>写 <code>单打选手</code> / <code>动作分析结果</code> 后 302 跳转 <code>/analysis/&lt;分析ID&gt;</code>，渲染技术报告。</td>
+            <td><span class="mono">app.py:589-604 · 638</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ================= 05 标准基准 ================= -->
+  <section id="standard">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">STANDARD &amp; BENCHMARK</div>
+        <h2>动作“标准不标准”，基准到底是什么？</h2>
+        <p>一句话：<b>三层尺子共用同一套标准常量</b>——13 项指标区间（指标层）、由区间推导的腕速剖面（节奏层）、由区间 + 锚点定义的手腕轨迹（空间层）；再附一个数据可信度说明。</p>
+      </div>
+      <span class="sec-no">05 / 标准</span>
+    </div>
+
+    <div class="std-grid">
+      <div class="std-card active">
+        <span class="tag">当前生效 · source = reference</span>
+        <h3>教学规范整理（人工区间）</h3>
+        <p>写在 <code>reference.py</code> 里：7 个动作 × 13 项指标的理想区间 <code>RANGES</code>、各项权重 <code>WEIGHTS</code>、诊断话术、雷达维度。可读、可改、零数据可用；报告里“标准来源”显示为「教学规范整理」。</p>
+      </div>
+      <div class="std-card pending">
+        <span class="tag">入口已备 · 当前未启用</span>
+        <h3>实测参考视频（校准标尺）</h3>
+        <p><code>calibrate.py</code> 从参考视频逐板提指标，统计出区间写入 <code>ml_models/reference_profile.json</code>；<code>reference.apply_profile()</code> 在 import 时就地覆盖 <code>RANGES</code> 与轨迹锚点，三个评分层同时切换。门槛：≥8 板且 ≥2 段视频。<b>当前该文件不存在</b>，所以仍是上一张卡片的标准。</p>
+      </div>
+      <div class="std-card ref">
+        <span class="tag">模型自评 · 仅供参考</span>
+        <h3>合成数据训练的动作分类器</h3>
+        <p><code>action_model_meta.json</code> 显示：7 类 × 400 = 2800 条样本，测试准确率 0.85、交叉验证 0.8211±0.0227，来源标注 <code>reference-synthesis</code>。它只回答“这是哪种球”，<b>不定义动作标准</b>；且训练集来自同一批区间，自评分数偏乐观。</p>
+      </div>
+    </div>
+
+    <div class="formula-grid">
+      <div class="formula">
+        <h4><span class="n">1</span>单指标得分 robust_scale(value, lo, hi)</h4>
+        <div class="expr">区间内：s = 100 − 12 · r²      （r = |v − 中点| / 半宽，s ∈ [85, 100]）
+区间外：s = 100 · exp( −(over / 0.35)^1.35 )   （over = 相对越界量）</div>
+        <p>落在区间内不再一律满分：越靠区间中心越接近 100，压线约 88 分；越出区间按指数衰减，保留区分度。</p>
+      </div>
+      <div class="formula">
+        <h4><span class="n">2</span>总分与评级</h4>
+        <div class="expr">加权均分 = Σ(wᵢ · sᵢ) / Σwᵢ
+总分 = 加权均分 × ( 0.70 + 0.30 × 最弱项 / 100 )
+评级：≥90 优秀 · ≥80 良好 · ≥70 一般 · &lt;70 待改进</div>
+        <p>短板折算：12 项满分、1 项 60 分也拉不回 96 分，引导先把最弱项补上。</p>
+      </div>
+      <div class="formula">
+        <h4><span class="n">3</span>节奏层：速度剖面吻合度</h4>
+        <div class="expr">基准剖面 = 参考区间均值 → 固定骨架 PRE_SHAPE / POST_SHAPE（41 点）
+吻合度 match = 100 · exp( −2.4 · RMSE )   （两条曲线各自按峰值归一化）</div>
+        <p>把“慢在哪一段、早了还是晚了多少”落到引拍 / 击球 / 随挥三个阶段，最多保留 4 条偏差，每阶段只留最严重的一条。</p>
+      </div>
+      <div class="formula">
+        <h4><span class="n">4</span>空间层：手腕轨迹吻合度</h4>
+        <div class="expr">参考轨迹 = 三锚点（引拍终点 / 击球点 / 随挥终点）→ Catmull-Rom 平滑 → 按弧长重采样 41 点
+吻合度 match = 100 · exp( −2.3 · RMS )   （仅用当前机位看得见的轴）</div>
+        <p>左右 / 前后 / 上下三个轴各自带“可观测”标记：侧身时左右落在镜头纵深，正面时前后靠深度推。看不见的轴不参与打分，也不给偏差；切窗不可靠时整层置 <code>match=None</code>。</p>
+      </div>
+      <div class="formula md3">
+        <h4><span class="n">5</span>数据可信度 data_confidence(detection_rate, pred, action_type)</h4>
+        <div class="expr">用户手动选动作：confidence = 0.82 × 姿态检出率 + 0.18 × 分类器一致度   （一致度夹在 0.35–0.85）
+未选、自动识别：confidence = 0.45 × 姿态检出率 + 0.55 × 模型置信度
+最终夹在 [0.05, 0.99]</div>
+        <p>手动选动作时以姿态数据质量为主，不让“分类器猜得不一样”系统性拖低可信度；自动识别时模型置信度占主导。</p>
+      </div>
+    </div>
+
+    <div class="block-title">13 项运动学指标 <small>下表以「正手弧圈」为例展示参考区间与权重；其余 6 个动作各有独立区间/权重，全部在 reference.py:23-182</small></div>
+    <div class="table-wrap" style="margin-bottom:16px">
+      <table>
+        <thead><tr><th style="width:44px">#</th><th style="width:210px">指标（中文 / 字段）</th><th style="width:110px">单位</th><th style="width:160px">理想区间 · 正手弧圈</th><th style="width:90px">权重</th><th>怎么算（features.py）</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">01</td><td>挥拍峰值速度 <code>peak_wrist_speed</code></td><td>身宽/秒</td><td>12 ~ 26</td><td class="mono">1.30</td><td>窗口内腕速（肩宽/秒）的第 95 百分位</td></tr>
+          <tr><td class="mono">02</td><td>挥拍时长 <code>swing_time</code></td><td>秒</td><td>0.26 ~ 0.55</td><td class="mono">1.00</td><td>随挥终点时间 − 引拍起点时间</td></tr>
+          <tr><td class="mono">03</td><td>引拍挥拍节奏比 <code>tempo_ratio</code></td><td>—</td><td>0.70 ~ 1.70</td><td class="mono">0.80</td><td>引拍用时 / 挥拍用时</td></tr>
+          <tr><td class="mono">04</td><td>引拍幅度 <code>backswing_amplitude</code></td><td>身宽</td><td>0.55 ~ 1.40</td><td class="mono">1.20</td><td>引拍终点相对击球点的手腕位移</td></tr>
+          <tr><td class="mono">05</td><td>随挥幅度 <code>follow_through</code></td><td>身宽</td><td>0.50 ~ 1.50</td><td class="mono">1.10</td><td>随挥终点相对击球点的手腕位移</td></tr>
+          <tr><td class="mono">06</td><td>转体幅度 <code>torso_twist_range</code></td><td>°</td><td>25 ~ 65</td><td class="mono">1.30</td><td>窗口内肩线−髋线扭转角的最大−最小</td></tr>
+          <tr><td class="mono">07</td><td>髋肩分离角 <code>hip_shoulder_separation</code></td><td>°</td><td>12 ~ 40</td><td class="mono">1.20</td><td>扭转角绝对值的最大值</td></tr>
+          <tr><td class="mono">08</td><td>屈膝角度 <code>knee_bend</code></td><td>°</td><td>105 ~ 145</td><td class="mono">0.90</td><td>左右膝角均值</td></tr>
+          <tr><td class="mono">09</td><td>站位宽度 <code>stance_width</code></td><td>身宽</td><td>1.10 ~ 2.00</td><td class="mono">0.60</td><td>两踝距离中位数 / 窗口身宽</td></tr>
+          <tr><td class="mono">10</td><td>重心转移 <code>com_shift</code></td><td>身宽</td><td>0.15 ~ 0.55</td><td class="mono">1.10</td><td>肩髋四点半点重心的横向 P95−P5</td></tr>
+          <tr><td class="mono">11</td><td>击球点高度 <code>wrist_height_contact</code></td><td>身宽</td><td>−0.80 ~ −0.25</td><td class="mono">1.00</td><td>击球瞬间手腕相对肩中点的高度（向上为正，肩下为负）</td></tr>
+          <tr><td class="mono">12</td><td>躯干前倾 <code>torso_lean</code></td><td>°</td><td>5 ~ 30</td><td class="mono">0.50</td><td>窗口内躯干与竖直方向夹角的均值</td></tr>
+          <tr><td class="mono">13</td><td>挥拍轨迹效率 <code>path_efficiency</code></td><td>—</td><td>0.62 ~ 0.92</td><td class="mono">0.90</td><td>手腕轨迹首尾直线距离 / 实际路径长度</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="block-title">为什么不同人、不同机位也能放在一把尺子下 <small>这些细节决定了评分不是“玄学”</small></div>
+    <ul class="note-list">
+      <li><b>肩宽归一：</b>长度类指标除以“窗口身宽”——取肩宽 P90 与 <code>0.72 × 躯干长</code> 的较大者，抵消侧身投影变窄的影响。</li>
+      <li><b>等比例坐标：</b><code>_isotropic()</code> 先把 MediaPipe 的 x/y 统一到画面宽度单位，避免 16:9 画幅下角度与高度被拉伸失真。</li>
+      <li><b>身体坐标系：</b>手腕轨迹换到“左右（持拍侧为正）/ 前后（面朝方向）/ 上下（肩以上为正）”三轴，站位、朝向、身高、镜头远近全部消掉。</li>
+      <li><b>速度谷底切窗：</b>不是用速度阈值停，而是找速度曲线两侧真正的谷底；找不到谷底才退回阈值法，避免把两板球切进一个窗口。</li>
+      <li><b>质量门兜底：</b>尺度稳定性（躯干长 P90/P10）≤1.45、速度显著度 ≥1.6、有效率 ≥0.45、窗口 0.18–1.10s，否则标记不可靠。</li>
+      <li><b>两遍分析：</b>粗扫 stride=2 只负责定位“哪一板”，第二遍在击球点 ±1s 用 stride=1 重算窗口和指标；精扫更差时宁可保留粗扫结果。</li>
+      <li><b>时值精度声明：</b>速度剖面偏差的时间门槛设为 0.06s（约 30fps 两帧），更小的差异视为抽帧噪声不输出。</li>
+      <li><b>标准可替换：</b>标准不是硬编码在评分函数里，而是 <code>reference.RANGES</code> 这一份可变字典；校准文件一旦存在，评分/速度/轨迹三层同步切换到实测标准。</li>
+    </ul>
+  </section>
+
+  <!-- ================= 06 模型盘点 ================= -->
+  <section id="models">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">MODELS &amp; ASSETS</div>
+        <h2>项目里的模型：有训练产物，但没有大模型</h2>
+        <p>区分三件事：预训练现成模型（MediaPipe）、项目自训练的小模型（随机森林）、以及“可训练但尚未用真实数据跑”的能力。</p>
+      </div>
+      <span class="sec-no">06 / 模型</span>
+    </div>
+
+    <div class="verdict">
+      <h3>结论 <span class="badge">NO LLM / NO DEEP LEARNING</span></h3>
+      <ol>
+        <li><b>姿态模型是现成的：</b>MediaPipe Pose（BlazePose）由 Google 预训练，项目只是调用 <code>mp.solutions.pose.Pose(model_complexity=1)</code>，没有自己训练。仓库里的 <code>models/pose_landmarker_full.task</code>（9.4 MB）当前代码并未引用。</li>
+        <li><b>唯一自训练的是传统机器学习小模型：</b><code>ml_models/action_classifier.pkl</code>（约 20 MB）是 scikit-learn 随机森林（320 棵树 / 深度 14 / 13 维特征 / 7 类），训练集由 <code>reference.py</code> 的区间按正态分布<b>合成</b> 2800 条，不是真实标注视频。</li>
+        <li><b>“标准”不是模型学出来的：</b>评分基准是人工整理的教学规范常量；<code>train.py</code>（真实视频重训分类器）与 <code>calibrate.py</code>（实测生成标准）都已写好入口，但当前没有跑过，<code>ml_models/reference_profile.json</code> 不存在。</li>
+      </ol>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:190px">模型 / 资产</th><th style="width:150px">类型与结构</th><th style="width:210px">训练来源</th><th>作用与现状</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><code>MediaPipe Pose</code><small>通过 mediapipe 库内置</small></td>
+            <td>深度学习姿态估计（BlazePose），<code>model_complexity=1</code>，33 个关键点</td>
+            <td>Google 预训练权重，非本项目训练</td>
+            <td>主链路每帧提取姿态 <code>[T,33,4]</code>（x, y, z, visibility），输出先按 ROI 裁剪、缩放到 640 宽。<b>启用中</b></td>
+          </tr>
+          <tr>
+            <td><code>models/pose_landmarker_full.task</code><small>9.4 MB</small></td>
+            <td>MediaPipe Tasks 姿态模型资产</td>
+            <td>预训练权重（与 BlazePose 同源）</td>
+            <td>当前代码没有引用（<code>pose.py</code> 走的是 <code>mp.solutions.pose</code>），属于备用 / 遗留资产。</td>
+          </tr>
+          <tr>
+            <td><code>ml_models/action_classifier.pkl</code><small>20.3 MB</small></td>
+            <td>随机森林分类器：<code>n_estimators=320</code>、<code>max_depth=14</code>、<code>min_samples_leaf=2</code></td>
+            <td><code>model.py:synthesize_dataset()</code> 按每个动作的参考区间采样：7 类 × 400 = 2800 条；<code>source = reference-synthesis</code></td>
+            <td>动作判定：输入 13 维指标 → 7 类概率 <code>proba</code>。元数据：测试准确率 <b>0.85</b>，交叉验证 <b>0.8211 ± 0.0227</b>。<b>启用中（source=ml）</b></td>
+          </tr>
+          <tr>
+            <td><code>ml_models/feature_scaler.pkl</code><small>911 B</small></td>
+            <td>StandardScaler</td>
+            <td>与分类器同一训练集拟合</td>
+            <td>推理前对 13 维指标标准化；<code>predict()</code> 里与 bundle 中的 scaler 二选一使用。</td>
+          </tr>
+          <tr>
+            <td><code>nearest_template()</code><small>无模型文件时</small></td>
+            <td>纯规则：按各动作区间中点的归一化距离打分</td>
+            <td>不训练，直接读 <code>RANGES</code></td>
+            <td>兜底分类器：模型缺失或推理抛异常时接管，<code>source="template"</code>。</td>
+          </tr>
+          <tr>
+            <td><code>train.py / calibrate.py</code><small>离线 CLI</small></td>
+            <td>训练入口 / 统计校准</td>
+            <td><code>dataset/&lt;动作&gt;/*.mp4</code> 真实视频；<code>ingest.py / external.py / figshare.py</code> 负责数据接入</td>
+            <td>可重训真实分类器（写入 pkl + meta），可实测生成 <code>reference_profile.json</code> 替换人工标准。<b>当前未执行</b>，模型与标准仍为基线版本。</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ================= 07 文件调用表 ================= -->
+  <section id="files">
+    <div class="sec-head">
+      <div>
+        <div class="eyebrow">FILE CALL MAP</div>
+        <h2>文件调用总表：每个文件在链路里干什么</h2>
+        <p>行号对应本次静态分析时的源码（Python 3.9.6 环境）。核心热路径共 11 个文件 + 2 个模板 + 3 组资产。</p>
+      </div>
+      <span class="sec-no">07 / 文件</span>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th style="width:210px">文件</th><th style="width:96px">层级</th><th style="width:320px">关键符号 · 行号</th><th>职责 / 被谁调用</th></tr></thead>
+        <tbody>
+          <tr><td><code>app.py</code></td><td>L0 入口</td><td class="mono">upload_analysis L536 · _save_uploaded_video L425 · _analysis_payload L466 · analysis_detail L638 · ai_models L54</td><td>路由、参数校验、视频落盘、入库、报告页与导出。调用 <code>_action_analyzer().analyze()</code>。</td></tr>
+          <tr><td><code>templates/upload_analysis.html</code></td><td>L0 视图</td><td class="mono">表单 player_name / action_type / target_roi / video</td><td>上传页与引擎状态展示；提交到 <code>/action_analysis/upload</code>。</td></tr>
+          <tr><td><code>templates/analysis_detail.html</code></td><td>L0 视图</td><td class="mono">雷达图 · 速度曲线 · 轨迹 · 关键帧 · 建议</td><td>渲染 <code>_analysis_payload()</code> 解析出的完整结果 JSON。</td></tr>
+          <tr><td><code>action_analysis/analyzer.py</code></td><td>L1 编排</td><td class="mono">StrokeAnalyzer L126 · analyze L203 · _fine_pass L152 · data_confidence L60 · _save_keyframes L95 · get_analyzer L342</td><td>唯一编排入口：串联姿态 → 主体 → 特征 → 精扫 → 分类 → 三层评估 → 可信度/关键帧 → JSON。</td></tr>
+          <tr><td><code>action_analysis/pose.py</code></td><td>L2 能力</td><td class="mono">PoseExtractor L36 · extract L112 · _process_image L95 · _roi_box L77 · draw_skeleton L210</td><td>由 analyzer 调用；VideoCapture 读帧 + MediaPipe 逐帧姿态 + ROI 裁剪。</td></tr>
+          <tr><td><code>action_analysis/subject.py</code></td><td>L2 能力</td><td class="mono">select L41 · _kmeans_1d L20 · SAME_PERSON_SPREAD 0.16</td><td>由 analyzer 在粗扫和精扫各调用一次；多人画面锁定同一个被分析对象。</td></tr>
+          <tr><td><code>action_analysis/features.py</code></td><td>L2 能力</td><td class="mono">build_series L202 · detect_swings L308 · _phase_bounds L378 · aggregate L440 · _passes_quality L548 · extract L556</td><td>由 analyzer 调用；切分挥拍窗口并计算 13 项指标、质量门、轨迹时序与绘图数据。</td></tr>
+          <tr><td><code>action_analysis/model.py</code></td><td>L2 能力</td><td class="mono">ActionModel L157 · predict L173 · nearest_template L134 · synthesize_dataset L28 · train_model L53</td><td>由 analyzer 调用做动作判定；<code>train.py</code> 调用训练函数。</td></tr>
+          <tr><td><code>action_analysis/scoring.py</code></td><td>L2 能力</td><td class="mono">build_report L145 · score_metrics L25 · build_feedback L81 · radar_scores L61</td><td>由 analyzer 调用的第一层：逐项打分、总分、评级、雷达、最弱项、问题/亮点/训练建议。</td></tr>
+          <tr><td><code>action_analysis/baseline.py</code></td><td>L2 能力</td><td class="mono">compare L313 · template_curve L91 · _params L61 · _build_deviations L161</td><td>第二层：生成专业基准腕速剖面并逐点对比，输出吻合度与阶段偏差。</td></tr>
+          <tr><td><code>action_analysis/trajectory.py</code></td><td>L2 能力</td><td class="mono">compare L412 · reference_track L151 · _params L88 · ANCHORS L43 · _build_deviations L209</td><td>第三层：身体坐标系轨迹与三锚点参考轨迹按弧长对比，输出吻合度、锚点与偏差。</td></tr>
+          <tr><td><code>action_analysis/geometry.py</code></td><td>L3 支撑</td><td class="mono">robust_scale L94 · smooth L41 · derivative L82 · angle L6 · line_angle L21 · to_python L122</td><td>被 features / scoring / analyzer 共用；打分映射与信号处理数学基础。</td></tr>
+          <tr><td><code>action_analysis/reference.py</code></td><td>L3 支撑</td><td class="mono">RANGES L23 · WEIGHTS L132 · METRIC_COACHING L185 · PRO_REFERENCE L242 · ACTION_DRILLS L286 · standard_info L367 · apply_profile L378</td><td>被 scoring / baseline / trajectory / model 导入；整套标准的唯一来源。</td></tr>
+          <tr><td><code>models.py · extensions.py</code></td><td>L3 数据</td><td class="mono">Player L6 · ActionAnalysis L16 · db</td><td>SQLite ORM：<code>单打选手</code>、<code>动作分析结果</code>（完整 JSON 存于 <code>分析结果</code> 字段）。</td></tr>
+          <tr><td><code>ml_models/*</code></td><td>L3 资产</td><td class="mono">action_classifier.pkl · feature_scaler.pkl · action_model_meta.json · label_encoders.json（空）</td><td>动作分类模型与元数据；<code>ActionModel</code> 加载。</td></tr>
+          <tr><td><code>models/pose_landmarker_full.task</code></td><td>L3 资产</td><td class="mono">9.4 MB 预训练权重</td><td>当前代码未引用，备用 / 遗留资产。</td></tr>
+          <tr><td><code>train.py · calibrate.py · ingest.py · external.py · figshare.py · selftest.py</code></td><td>L4 离线</td><td class="mono">train CLI · measure_range L85 · 数据集导入 · 自检</td><td>不参与线上请求；用于真实数据重训、实测标尺生成与项目自检。</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="foot">
+    <span>基于 <code>/Users/copi/project/smart-training</code> 源码静态分析整理 · 2026-12-29</span>
+    <span>主链路：<code>app.py → analyzer.py → pose / subject / features → model → scoring / baseline / trajectory</code></span>
+  </div>
+</div>
+
+<script>
+(function(){
+  // 导航高亮
+  var links = Array.prototype.slice.call(document.querySelectorAll('#nav a'));
+  var secs = links.map(function(a){ return document.querySelector(a.getAttribute('href')); }).filter(Boolean);
+  if ('IntersectionObserver' in window && secs.length) {
+    var io = new IntersectionObserver(function(entries){
+      entries.forEach(function(en){
+        if (!en.isIntersecting) return;
+        var id = '#' + en.target.id;
+        links.forEach(function(a){ a.classList.toggle('active', a.getAttribute('href') === id); });
+      });
+    }, {rootMargin: '-20% 0px -70% 0px', threshold: 0});
+    secs.forEach(function(s){ io.observe(s); });
+  }
+
+  // 仅主干切换
+  var card = document.getElementById('flowCard');
+  var btnAll = document.getElementById('btnAll');
+  var btnMain = document.getElementById('btnMain');
+  function setMode(mainOnly){
+    card.classList.toggle('only-main', mainOnly);
+    btnMain.classList.toggle('on', mainOnly);
+    btnAll.classList.toggle('on', !mainOnly);
+  }
+  btnAll.addEventListener('click', function(){ setMode(false); });
+  btnMain.addEventListener('click', function(){ setMode(true); });
+
+  // 节点 / 分支点击跳转
+  function jump(sel){
+    var el = document.querySelector(sel);
+    if (el) el.scrollIntoView({behavior: 'smooth', block: 'start'});
+  }
+  document.querySelectorAll('#flowSvg .node[data-jump]').forEach(function(g){
+    g.addEventListener('click', function(){ jump(g.getAttribute('data-jump')); });
+  });
+  document.querySelectorAll('#flowSvg .branch[data-jump]').forEach(function(g){
+    g.style.cursor = 'pointer';
+    g.addEventListener('click', function(){ jump(g.getAttribute('data-jump')); });
+  });
+})();
+</script>
+</body>
+</html>

@@ -300,6 +300,45 @@ def run():
              "是" if restored else "否"))
     ok = ok and calib_ok
 
+    # 10) 遮挡感知：把一段合成序列的右腿“collapse”到左腿位置（模拟被球台挡住后
+    #     MediaPipe 把腿贴到另一条腿上），应判定该段下肢不可信、对应指标不计分、
+    #     补全后骨长恢复且标记为 estimated。
+    from . import occlusion
+
+    occ_seq = synthetize_pose()
+    collapse = slice(20, 61)
+    occ_seq["frames"][collapse, R_KNEE] = occ_seq["frames"][collapse, L_KNEE]
+    occ_seq["frames"][collapse, R_ANKLE] = occ_seq["frames"][collapse, L_ANKLE]
+    occ_seq["frames"][collapse, R_KNEE, 3] = 0.9
+    occ_seq["frames"][collapse, R_ANKLE, 3] = 0.9
+    occ = occlusion.assess(occ_seq)
+    occlusion.repair(occ_seq, occ)
+    sw_occ, _dr = features.extract_swings(occ_seq, max_swings=2)
+    cov_occ = occlusion.window_coverage(occ, sw_occ[0]["window"], "right") if sw_occ else {"legs": 0}
+    unavail = occlusion.unavailable_metrics(cov_occ)
+    rep_occ = scoring.build_report(sw_occ[0]["metrics"] if sw_occ else {}, "正手弧圈",
+                                   unavailable=unavail) if sw_occ else {"per_metric": {}, "unmeasured": {}}
+    # 补全后右踝与左踝应重新分开，右腿骨长回到参考附近
+    iso_occ = features._isotropic(occ_seq)
+    frame_probe = 40
+    ikn, iank = iso_occ[frame_probe, R_KNEE, :2], iso_occ[frame_probe, R_ANKLE, :2]
+    ihp = iso_occ[frame_probe, R_HIP, :2]
+    thigh_len = float(np.linalg.norm(ikn - ihp))
+    shank_len = float(np.linalg.norm(iank - ikn))
+    ref_t, ref_s = occ["refs"]["thigh"], occ["refs"]["shank"]
+    est_ok = bool(occ_seq["estimated"][frame_probe, R_ANKLE])
+    bone_ok = (abs(thigh_len - ref_t) / ref_t < 0.2) and (abs(shank_len - ref_s) / ref_s < 0.2)
+    sep_ok = float(np.linalg.norm(iso_occ[frame_probe, R_ANKLE, :2] - iso_occ[frame_probe, L_ANKLE, :2])) > 0.02
+    gate_ok = ("knee_bend" in unavail and "stance_width" in unavail
+               and len(rep_occ["per_metric"]) == len(features.METRIC_KEYS) - len(unavail)
+               and all(k in rep_occ["unmeasured"] for k in unavail))
+    occ_ok = (occ["coverage"]["legs"] < 0.8 and est_ok and bone_ok and sep_ok and gate_ok)
+    print("10) 遮挡感知与补全:", "通过" if occ_ok else "失败",
+          "| 腿部可信帧 %.0f%% | 未测 %d 项 %s | 补全后右腿骨长 %.1f/%.1f 身宽(参考 %.1f/%.1f) | 标记推断 %s"
+          % (occ["coverage"]["legs"] * 100, len(unavail), "/".join(unavail.keys()),
+             thigh_len * 100, shank_len * 100, ref_t * 100, ref_s * 100, "是" if est_ok else "否"))
+    ok = ok and occ_ok
+
     print("\n结果:", "全部通过 ✅" if ok else "存在失败项 ❌")
     return 0 if ok else 1
 

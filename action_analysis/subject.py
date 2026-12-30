@@ -12,6 +12,9 @@ from .pose import L_SHOULDER, R_SHOULDER
 # 两簇中心水平距离小于该值，视为同一个人（机位视角下人的横向抖动）
 SAME_PERSON_SPREAD = 0.16
 
+# 给了 hint_center 时，单帧肩中点离锚点超过这个距离就当作是另一个对象
+HINT_TOL = 0.14
+
 
 def _shoulder_x(frames):
     return ((frames[:, L_SHOULDER, 0] + frames[:, R_SHOULDER, 0]) / 2.0).astype(float)
@@ -63,6 +66,35 @@ def select(frames, valid, roi="auto", hint_center=None):
 
     xs = _shoulder_x(frames)
     xs_valid = xs[valid]
+
+    # 给了锚点（两遍分析第二遍）：不管片段里检出的是一个人还是两个人，
+    # 都只认锚点附近那个对象。第二遍只截了击球点前后一两秒，MediaPipe
+    # 重新起跟踪后完全可能锁到画面另一侧的对手身上，只靠"帧数占优/离画面
+    # 中心近"认人会认错；锚点附近没有足够的帧就整段作废，让调用方退回粗扫。
+    if hint_center is not None:
+        near = np.abs(xs_valid - float(hint_center)) <= HINT_TOL
+        info["hinted"] = True
+        info["hint_center"] = round(float(hint_center), 3)
+        info["spread"] = round(float(np.percentile(xs_valid, 90)
+                                     - np.percentile(xs_valid, 10)), 3)
+        if int(near.sum()) >= max(6, int(0.25 * n_valid)):
+            mask = np.zeros(frames.shape[0], dtype=bool)
+            mask[np.flatnonzero(valid)] = near
+            kept = xs[mask]
+            info.update({
+                "coverage": round(float(mask.sum()) / max(n_valid, 1), 3),
+                "center": round(float(np.median(kept)), 3),
+            })
+            # 片段里两个对象都在，按聚类结果标注；只剩锚点一侧时记为 single
+            other = int((~near).sum())
+            info["multi_person"] = bool(other >= max(6, int(0.25 * n_valid)))
+            if info["multi_person"]:
+                info["locked"] = "left" if float(np.median(kept)) < 0.5 else "right"
+                info["switches"] = int(np.sum(np.abs(np.diff(near.astype(int)))))
+            return mask, info
+        info["off_target"] = True
+        return np.zeros(frames.shape[0], dtype=bool), info
+
     spread = float(np.percentile(xs_valid, 90) - np.percentile(xs_valid, 10))
     info["spread"] = round(spread, 3)
 

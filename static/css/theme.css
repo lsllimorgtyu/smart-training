@@ -1119,3 +1119,104 @@ div.bg-warning > h4, div.bg-warning > p { color: #3a2700 !important; }
     margin-right: 5px;
     vertical-align: middle;
 }
+
+/* ============================================================
+   逐动作关键帧对照（左黄=你的动作 / 右绿=标准位置）+ 折叠参数区
+   ============================================================ */
+.swing-nav { display: flex; flex-direction: column; gap: 8px; }
+.swing-nav-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 12px; border-radius: 12px;
+    border: 1px solid var(--line); background: var(--surface-2);
+    text-decoration: none; color: var(--text);
+    transition: border-color .18s, transform .18s;
+}
+.swing-nav-item:hover { border-color: var(--brand-2); transform: translateX(2px); color: var(--text); }
+.swing-nav-item.best { border-color: rgba(239, 81, 16, .45); background: var(--brand-soft); }
+.swing-nav-item .no { flex: 1; font-size: 13px; font-weight: 600; }
+.swing-nav-item .tm { font-family: var(--font-num); font-size: 11.5px; color: var(--muted); }
+.swing-nav-item .sc { font-family: var(--font-num); font-size: 18px; font-weight: 700; color: var(--brand); }
+.swing-nav-item .sc small { font-size: 10px; margin-left: 2px; color: var(--muted); }
+
+.swing-card {
+    border: 1px solid var(--line); border-radius: 16px;
+    background: var(--surface-2); padding: 16px 16px 12px;
+    margin-bottom: 18px;
+}
+.swing-card:last-child { margin-bottom: 0; }
+.swing-card.is-best { border-color: rgba(239, 81, 16, .40); box-shadow: 0 8px 22px rgba(239, 81, 16, .10); }
+.swing-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.swing-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--text); }
+.swing-badge {
+    display: inline-flex; align-items: center; padding: 3px 12px; border-radius: 99px;
+    background: linear-gradient(135deg, var(--brand), var(--brand-2));
+    color: #fff; font-weight: 700; font-size: 12.5px;
+}
+.swing-time { font-family: var(--font-num); color: var(--muted); font-size: 12.5px; }
+.swing-type { padding: 2px 10px; border-radius: 99px; background: var(--surface-4); font-size: 12px; color: var(--text-soft); }
+.swing-score { font-family: var(--font-num); font-size: 30px; font-weight: 700; line-height: 1; white-space: nowrap; }
+.swing-score small { font-size: 12px; font-weight: 500; margin-left: 4px; color: var(--muted); font-family: var(--font); }
+.swing-eval { margin-top: 8px; font-size: 12.8px; color: var(--text-soft); line-height: 1.75; }
+
+.swing-frames { margin-top: 12px; }
+.swing-tabs { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+.swing-tab {
+    border: 1px solid var(--line-strong); background: transparent; color: var(--text-soft);
+    font-size: 12.5px; padding: 4px 16px; border-radius: 99px; cursor: pointer; transition: .16s;
+}
+.swing-tab:hover { border-color: var(--brand-2); color: var(--brand); }
+.swing-tab.active { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600; }
+.swing-tabs-hint { margin-left: auto; font-size: 11px; color: var(--muted); }
+.swing-fig { display: none; margin: 0; }
+.swing-fig.active { display: block; }
+.swing-fig img {
+    width: 100%; display: block; border-radius: 12px;
+    border: 1px solid var(--line); background: #0f141d;
+}
+.swing-fig figcaption { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 11.5px; color: var(--muted); line-height: 1.7; }
+.frame-note i { color: var(--brand-2); }
+
+.swing-more { margin-top: 12px; border-top: 1px dashed var(--line-strong); padding-top: 10px; }
+.swing-more summary {
+    list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 14px; border-radius: 99px; border: 1px solid var(--line-strong);
+    background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 600;
+    user-select: none; transition: .16s;
+}
+.swing-more summary::-webkit-details-marker { display: none; }
+.swing-more summary:hover { border-color: var(--brand-2); color: var(--brand); }
+.swing-more .when-open { display: none; }
+.swing-more[open] .when-closed { display: none; }
+.swing-more[open] .when-open { display: inline; }
+.swing-more[open] summary { border-color: var(--brand-2); color: var(--brand); }
+.swing-more-body { margin-top: 14px; }
+.swing-block { margin-bottom: 16px; }
+.swing-block:last-child { margin-bottom: 4px; }
+.frame-delta-row { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 8px; font-size: 12.5px; }
+.fd-slot { flex: 0 0 44px; padding: 2px 0; font-weight: 700; color: var(--text); }
+.fd-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.fd-chip {
+    display: inline-flex; align-items: baseline; gap: 5px; padding: 3px 10px;
+    border-radius: 99px; border: 1px solid var(--line); background: var(--surface);
+    font-size: 12px; color: var(--text-soft);
+}
+.fd-chip b { font-family: var(--font-num); font-size: 13px; color: var(--text); }
+.fd-chip em { font-style: normal; font-size: 10.5px; color: var(--muted); }
+.fd-chip.same b { color: var(--muted); }
+.fd-hint { font-size: 11.5px; color: var(--faint, var(--muted)); line-height: 1.8; margin-top: 6px; }
+.swing-table { font-size: 12.5px; }
+.swing-table td, .swing-table th { padding-top: 8px; padding-bottom: 8px; }
+.metric-note { font-size: 11px; line-height: 1.75; color: var(--faint, var(--muted)); margin-top: 3px; max-width: 320px; }
+
+/* 遮挡提示、未测指标、补全说明 */
+.metric-caution { font-size: 11px; line-height: 1.7; color: #b45309; margin-top: 3px; max-width: 320px; }
+.unmeasured-box {
+    margin-top: 14px; padding: 12px 14px; border: 1px dashed var(--line-strong);
+    border-radius: 10px; background: rgba(245, 158, 11, .06);
+}
+.unmeasured-row { display: flex; gap: 10px; align-items: baseline; font-size: 12.5px; line-height: 1.9; color: var(--text-soft); }
+.unmeasured-row strong { color: var(--text); flex: 0 0 96px; font-weight: 600; }
+.kf-occl {
+    margin: 8px 0 2px; padding: 7px 10px; border-radius: 8px; font-size: 12px;
+    line-height: 1.7; background: rgba(245, 158, 11, .10); color: #b45309;
+}

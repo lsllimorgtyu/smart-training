@@ -45,6 +45,178 @@
 </div>
 {% endif %}
 
+{% if report.warnings %}
+<div class="alert alert-warning reveal">
+    <i class="bi bi-eye-slash me-2"></i>
+    <strong>遮挡提示</strong>
+    <ul class="mb-0 mt-1 ps-3" style="font-size:13px;line-height:1.9;">
+        {% for w in report.warnings %}<li>{{ w }}</li>{% endfor %}
+    </ul>
+</div>
+{% endif %}
+
+{% if swing_cards %}
+<div class="card reveal mb-4" id="swing-detail">
+    <div class="card-header">
+        <span><i class="bi bi-person-arms-up me-2"></i>逐动作关键帧对照与评分</span>
+        <span class="stat-hint">左黄＝你的动作 · 右绿＝标准位置（区间中点）· 灰虚线＝遮挡补全的推断关节 · 白箭头＝你→标准位移 · 每个动作最多 3 帧（引拍 / 击球 / 随挥）</span>
+    </div>
+    <div class="card-body">
+        {% for card in swing_cards %}
+        {% set sw = card.sw %}
+        <div class="swing-card {{ 'is-best' if sw.is_best }}" id="swing-{{ sw.index }}">
+            <div class="swing-head">
+                <div class="swing-title">
+                    <span class="swing-badge">{{ sw.label }}</span>
+                    <span class="swing-time">{{ sw.time.start | round(2) }}–{{ sw.time.end | round(2) }} s</span>
+                    <span class="swing-type">{{ sw.action.type }}</span>
+                    <span class="stat-hint">分类 {{ ((sw.action.confidence or 0) * 100) | round(0) | int }}%</span>
+                    {% if sw.is_best %}<span class="chip brand" style="font-size:10.5px;">本段最佳</span>{% endif %}
+                    {% if not sw.quality_ok %}<span class="chip" style="font-size:10.5px;">质量偏低</span>{% endif %}
+                    {% if sw.unmeasured %}<span class="chip" style="font-size:10.5px;"><i class="bi bi-eye-slash me-1"></i>{{ sw.unmeasured|length }} 项遮挡未测</span>{% endif %}
+                </div>
+                <div class="swing-score" style="color: {{ '#e24b4a' if sw.score < 70 else ('#ba7517' if sw.score < 85 else '#0b7a50') }};">
+                    {{ sw.score | round(1) }}<small>分 · {{ sw.rating }}</small>
+                </div>
+            </div>
+            <div class="swing-eval">
+                <i class="bi bi-chat-square-quote me-1" style="color:var(--brand-2);"></i>{{ sw.evaluation or sw.summary }}
+            </div>
+
+            {% if card.keyframes %}
+            <div class="swing-frames">
+                <div class="swing-tabs" role="tablist">
+                    {% for kf in card.keyframes %}
+                    <button type="button" class="swing-tab {{ 'active' if loop.first }}" data-slot-btn="{{ kf.slot }}">{{ kf.label }}</button>
+                    {% endfor %}
+                    <span class="swing-tabs-hint">点击切换 引拍 / 击球 / 随挥</span>
+                </div>
+                {% for kf in card.keyframes %}
+                <figure class="swing-fig {{ 'active' if loop.first }}" data-slot-fig="{{ kf.slot }}">
+                    <img src="{{ kf.url }}" alt="{{ sw.label }}{{ kf.label }}：左你的动作，右标准位置" loading="lazy">
+                    {% if kf.skipped %}
+                    <div class="kf-occl"><i class="bi bi-eye-slash me-1"></i>本帧被遮挡，未标定：{{ kf.skipped|join('、') }}（对应指标不计入本板评分，灰虚线为补全的推断姿态）</div>
+                    {% endif %}
+                    {% if kf.notes %}
+                    <figcaption>
+                        {% for n in kf.notes %}<span class="frame-note"><i class="bi bi-dot"></i>{{ n }}</span>{% endfor %}
+                    </figcaption>
+                    {% endif %}
+                </figure>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="stat-hint">本板未生成对照关键帧（图像保存失败或未开启）</div>
+            {% endif %}
+
+            <details class="swing-more">
+                <summary>
+                    <span class="when-closed"><i class="bi bi-chevron-down me-1"></i>展开查看本板具体参数与改进意见</span>
+                    <span class="when-open"><i class="bi bi-chevron-up me-1"></i>收起具体参数与改进意见</span>
+                </summary>
+                <div class="swing-more-body">
+                    {% if card.keyframes %}
+                    <div class="swing-block">
+                        <div class="section-eyebrow">关键帧对照要点（标准 − 你）</div>
+                        {% for kf in card.keyframes %}
+                        <div class="frame-delta-row">
+                            <span class="fd-slot">{{ kf.label }}</span>
+                            <span class="fd-chips">
+                                {% for c in kf.chips %}
+                                <span class="fd-chip {{ c.cls }}">{{ c.label }} <b>{{ c.text }}</b><em>{{ c.detail }}</em></span>
+                                {% endfor %}
+                            </span>
+                        </div>
+                        {% endfor %}
+                        <div class="fd-hint">
+                            标准位＝各指标取教学规范参考区间的中点（该点即该项 100 分），只覆盖单帧可表达的静态指标
+                            （屈膝、躯干前倾、髋肩分离、击球点腕高；腕位方向/幅度借跨帧「腕相对肩」向量）；
+                            速度、节奏、重心转移、轨迹效率是时间窗口量，单帧画不出来，请看下方逐项评分。
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    <div class="swing-block">
+                        <div class="section-eyebrow">本板逐项指标评分（{{ sw.per_metric|length }} 项可测{% if sw.unmeasured %} · {{ sw.unmeasured|length }} 项因遮挡未测{% endif %}）</div>
+                        {% if sw.per_metric %}
+                        <div class="table-responsive">
+                            <table class="table table-hover mb-0 swing-table">
+                                <thead><tr><th>指标</th><th>实测</th><th>参考区间</th><th style="width:28%;">得分</th><th>状态</th></tr></thead>
+                                <tbody>
+                                {% for key, m in sw.per_metric.items() %}
+                                <tr>
+                                    <td>
+                                        <div style="color:var(--text);">{{ m.label }}</div>
+                                        {% if m.caution %}<div class="metric-caution"><i class="bi bi-eye-slash me-1"></i>{{ m.caution }}</div>{% endif %}
+                                        {% if m.note %}<div class="metric-note"><i class="bi bi-person-badge me-1"></i>{{ m.note }}</div>{% endif %}
+                                    </td>
+                                    <td><span class="num" style="color:var(--brand);">{{ m.value }}</span> <span class="stat-hint">{{ m.unit }}</span></td>
+                                    <td class="stat-hint">{{ m.target[0] }} ~ {{ m.target[1] }} {{ m.unit }}</td>
+                                    <td>
+                                        <div class="metric-bar {{ 'good' if m.score >= 85 else ('mid' if m.score >= 60 else 'bad') }}"><span style="width: {{ m.score }}%"></span></div>
+                                        <span class="stat-hint">{{ m.score }}</span>
+                                    </td>
+                                    <td><span class="badge {{ 'bg-success' if m.score >= 85 else ('bg-warning' if m.score >= 60 else 'bg-danger') }}">{{ m.status }}</span></td>
+                                </tr>
+                                {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        {% else %}
+                        <p class="mb-0 stat-hint">本板没有可测指标数据</p>
+                        {% endif %}
+                        {% if sw.unmeasured %}
+                        <div class="unmeasured-box">
+                            <div class="section-eyebrow"><i class="bi bi-eye-slash me-1"></i>遮挡未测（不计入本板评分）</div>
+                            {% for key, u in sw.unmeasured.items() %}
+                            <div class="unmeasured-row">
+                                <strong>{{ u.label }}</strong>
+                                <span>{{ u.reason }}</span>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                    </div>
+
+                    <div class="swing-block">
+                        <div class="section-eyebrow">改进意见与训练建议</div>
+                        {% if sw.issues %}
+                            {% for issue in sw.issues %}
+                            <div class="issue-card {{ 'high' if issue.severity == '高' else ('mid' if issue.severity == '中' else 'low') }}">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <strong style="color:var(--text);font-size:13.6px;">{{ issue.problem }}</strong>
+                                    <span class="chip" style="font-size:10.5px;">{{ issue.label or '' }}{% if issue.value is defined %} · {{ issue.value }}{{ issue.unit or '' }}{% endif %}</span>
+                                </div>
+                                {% if issue.cue %}
+                                <div style="font-size:12.8px;color:var(--text-soft);">
+                                    <i class="bi bi-arrow-return-right me-1" style="color:var(--brand-2);"></i>{{ issue.cue }}
+                                </div>
+                                {% endif %}
+                            </div>
+                            {% endfor %}
+                        {% else %}
+                            <div class="issue-card low">
+                                <strong style="color:var(--text);">本板动作整体规范</strong>
+                                <div style="font-size:12.8px;margin-top:4px;">各项指标均在参考区间内，继续保持当前训练强度。</div>
+                            </div>
+                        {% endif %}
+                        {% if sw.drills %}
+                        <div class="mt-3">
+                            <div class="section-eyebrow">训练处方</div>
+                            <ul class="ps-3 mb-0" style="font-size:13px;line-height:2;">
+                                {% for d in sw.drills %}<li>{{ d }}</li>{% endfor %}
+                            </ul>
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </details>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
 <div class="row g-4">
     <!-- 左：评分 + 视频/关键帧 -->
     <div class="col-xl-4">
@@ -53,12 +225,20 @@
                 <div class="score-ring mx-auto" style="--pct: {{ score }}; --ring: {{ ring_color }};">
                     <div>
                         <div class="score-value">{{ score | round(0) | int }}</div>
-                        <div class="score-unit">综合评分</div>
+                        <div class="score-unit">{{ '平均分' if report.swings else '综合评分' }}</div>
                     </div>
                 </div>
                 <div class="mt-3">
                     <span class="chip brand" style="font-size:13px;">{{ report.rating or '—' }}</span>
                 </div>
+                {% if report.swings %}
+                <div class="mt-2" style="font-size:12.2px;color:var(--muted);line-height:1.8;">
+                    共 <b style="color:var(--text);">{{ report.swings | length }}</b> 个有效动作 · 逐动作评分后取均分
+                    {% if report.best %}
+                    <br>最佳：<b style="color:var(--text);">第 {{ report.best.index }} 板 {{ report.best.score }} 分（{{ report.best.rating }}）</b>
+                    {% endif %}
+                </div>
+                {% endif %}
                 {% if report.weakest %}
                 <div class="mt-3" style="font-size:12.4px;color:var(--muted);line-height:1.8;">
                     最弱环节：
@@ -171,7 +351,26 @@
         </div>
         {% endif %}
 
-        {% if keyframe_urls %}
+        {% if report.swings %}
+        <div class="card">
+            <div class="card-header"><span><i class="bi bi-list-ol me-2"></i>动作目录（{{ report.swings | length }} 个）</span></div>
+            <div class="card-body">
+                <div class="swing-nav">
+                    {% for sw in report.swings %}
+                    <a class="swing-nav-item {{ 'best' if sw.is_best }}" href="#swing-{{ sw.index }}">
+                        <span class="no">第 {{ sw.index }} 板{% if sw.is_best %} · 最佳{% endif %}</span>
+                        <span class="tm">{{ sw.time.start | round(2) }}–{{ sw.time.end | round(2) }}s</span>
+                        <span class="sc">{{ sw.score | round(0) | int }}<small>分</small></span>
+                    </a>
+                    {% endfor %}
+                </div>
+                <div class="mt-3" style="font-size:11.5px;color:var(--faint);line-height:1.8;">
+                    每个动作单独评分，并给出最多 3 张「你的动作（黄）｜标准位置（绿）」对照关键帧；点上方条目跳到对应动作，
+                    点关键帧下方按钮可展开该动作的具体参数与改进意见。
+                </div>
+            </div>
+        </div>
+        {% elif keyframe_urls %}
         <div class="card">
             <div class="card-header"><span><i class="bi bi-images me-2"></i>动作关键帧</span></div>
             <div class="card-body">
@@ -197,7 +396,7 @@
         <div class="row g-4">
             <div class="col-lg-6">
                 <div class="card h-100">
-                    <div class="card-header"><span><i class="bi bi-pentagon me-2"></i>能力雷达</span></div>
+                    <div class="card-header"><span><i class="bi bi-pentagon me-2"></i>能力雷达</span>{% if report.swings %}<span class="stat-hint">各板平均</span>{% endif %}</div>
                     <div class="card-body">
                         {% if report.radar %}
                         <div class="chart-box"><canvas id="radarChart"></canvas></div>
@@ -209,7 +408,7 @@
             </div>
             <div class="col-lg-6">
                 <div class="card h-100">
-                    <div class="card-header"><span><i class="bi bi-activity me-2"></i>挥拍速度曲线</span></div>
+                    <div class="card-header"><span><i class="bi bi-activity me-2"></i>挥拍速度曲线</span>{% if report.swings and report.best %}<span class="stat-hint">本段最佳：第 {{ report.best.index }} 板</span>{% endif %}</div>
                     <div class="card-body">
                         {% if report.series %}
                         <div class="chart-box"><canvas id="speedChart"></canvas></div>
@@ -479,6 +678,7 @@
         </div>
         {% endif %}
 
+        {% if not report.swings %}
         <div class="card">
             <div class="card-header">
                 <span><i class="bi bi-sliders me-2"></i>技术指标明细</span>
@@ -583,12 +783,28 @@
                 {% endif %}
             </div>
         </div>
+        {% endif %}
     </div>
 </div>
 {% endblock %}
 
 {% block scripts %}
 <script>
+    // 逐动作关键帧：引拍 / 击球 / 随挥 切换
+    document.querySelectorAll('.swing-card').forEach(function (card) {
+        card.querySelectorAll('[data-slot-btn]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var slot = btn.getAttribute('data-slot-btn');
+                card.querySelectorAll('[data-slot-btn]').forEach(function (b) {
+                    b.classList.toggle('active', b === btn);
+                });
+                card.querySelectorAll('[data-slot-fig]').forEach(function (fig) {
+                    fig.classList.toggle('active', fig.getAttribute('data-slot-fig') === slot);
+                });
+            });
+        });
+    });
+
     const radarData = {{ (report.radar or []) | tojson }};
     const series = {{ (report.series or {}) | tojson }};
     const curve = {{ (report.curve or {}) | tojson }};
